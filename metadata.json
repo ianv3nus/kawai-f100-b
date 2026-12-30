@@ -1,0 +1,6 @@
+{
+  "name": "Kawai 100F — Laboratorio VCF",
+  "description": "Reconstrucción electrónica integral del VCF Kawai 100F / Teisco S-100F, matriz de terminales, netlist, análisis cuantitativo y sintetizador interactivo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

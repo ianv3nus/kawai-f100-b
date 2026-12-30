@@ -1,0 +1,253 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #0D1014;
+  --color-surface: #14181F;
+  --color-surface-raised: #1A2029;
+  --color-line: #242C38;
+  --color-line-strong: #323D4D;
+  --color-ink: #E8ECF2;
+  --color-ink-muted: #9AA5B4;
+  --color-ink-subtle: #6D7888;
+  --color-accent: #D98A2B;
+  --color-accent-bright: #EEA449;
+  --color-kawai-blue: #46B2E8;
+  --color-confirmed: #34D399;
+  --color-inferred: #FBBF24;
+  --color-illegible: #FB7185;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    color-scheme: dark;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a, input, select, textarea {
+    outline-color: var(--color-accent);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision horizontal sliders (analysis & lab views) */
+input[type="range"].synth-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].synth-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: #28313E;
+  border: 1px solid #354050;
+}
+
+input[type="range"].synth-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 18px;
+  margin-top: -8px;
+  border-radius: 2px;
+  background: #D98A2B;
+  border: 1px solid #F6C584;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms ease;
+}
+
+input[type="range"].synth-slider:hover::-webkit-slider-thumb,
+input[type="range"].synth-slider:focus-visible::-webkit-slider-thumb {
+  background: #EEA449;
+  transform: scale(1.06);
+}
+
+input[type="range"].synth-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: #28313E;
+  border: 1px solid #354050;
+}
+
+input[type="range"].synth-slider::-moz-range-thumb {
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  background: #D98A2B;
+  border: 1px solid #F6C584;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+/* Authentic Kawai Synthesizer-100F Walnut & Anodized Aluminum textures */
+.kawai-walnut-side {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(22, 12, 6, 0.14) 0px,
+      rgba(22, 12, 6, 0.04) 2px,
+      transparent 3px,
+      rgba(95, 58, 30, 0.18) 6px
+    ),
+    linear-gradient(180deg, #6E4728 0%, #56351C 38%, #472B16 74%, #3B2312 100%);
+  box-shadow: inset 1px 0 0 rgba(255, 215, 175, 0.16), inset -1px 0 0 rgba(0, 0, 0, 0.55);
+}
+
+.kawai-walnut-rail {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(22, 12, 6, 0.16) 0px,
+      transparent 2px,
+      rgba(110, 68, 36, 0.2) 5px
+    ),
+    linear-gradient(180deg, #6A4426 0%, #4E3019 52%, #3A2211 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 215, 175, 0.18), inset 0 -2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.kawai-faceplate {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.02) 0px,
+      rgba(255, 255, 255, 0.02) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #444A52 0%, #3A4048 38%, #32373F 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -3px 8px rgba(0, 0, 0, 0.55);
+}
+
+/* Authentic Kawai 100F Vertical Faders with Color-Coded Caps */
+.kawai-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 34px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.kawai-fader::-webkit-slider-runnable-track {
+  width: 6px;
+  background: #07080A;
+  border-radius: 2px;
+  box-shadow: inset 0 0 3px #000, 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.kawai-fader::-moz-range-track {
+  width: 6px;
+  background: #07080A;
+  border-radius: 2px;
+  box-shadow: inset 0 0 3px #000, 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.kawai-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 18px;
+  margin-left: -11px;
+  border-radius: 2px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.kawai-fader::-moz-range-thumb {
+  width: 28px;
+  height: 18px;
+  border-radius: 2px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* Red cap — VOLUME */
+.kawai-fader-red::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #E24436 0%, #C62E22 44%, #8E1B12 50%, #D93A2C 56%, #B4271D 100%);
+  border: 1px solid #5B120C;
+}
+.kawai-fader-red::-moz-range-thumb {
+  background: linear-gradient(180deg, #E24436 0%, #C62E22 44%, #8E1B12 50%, #D93A2C 56%, #B4271D 100%);
+  border: 1px solid #5B120C;
+}
+
+/* White/Cream cap — VCF CUT OFF & PEAK */
+.kawai-fader-white::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #F6F5F0 0%, #EAE7DE 44%, #C7C3B7 50%, #F1EFE8 56%, #D7D3C8 100%);
+  border: 1px solid #6F6C63;
+}
+.kawai-fader-white::-moz-range-thumb {
+  background: linear-gradient(180deg, #F6F5F0 0%, #EAE7DE 44%, #C7C3B7 50%, #F1EFE8 56%, #D7D3C8 100%);
+  border: 1px solid #6F6C63;
+}
+
+/* Black cap — ENV, VCO TUNE, VCA GAIN, HPF */
+.kawai-fader-black::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #32363D 0%, #1B1E23 44%, #090B0D 50%, #262A30 56%, #131518 100%);
+  border: 1px solid #08090B;
+}
+.kawai-fader-black::-moz-range-thumb {
+  background: linear-gradient(180deg, #32363D 0%, #1B1E23 44%, #090B0D 50%, #262A30 56%, #131518 100%);
+  border: 1px solid #08090B;
+}
+
+/* Grey cap — PORTAMENTO, LFO, MODULATION faders */
+.kawai-fader-grey::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #98A0AA 0%, #7E8791 44%, #525962 50%, #8C949E 56%, #6B737D 100%);
+  border: 1px solid #2A2F36;
+}
+.kawai-fader-grey::-moz-range-thumb {
+  background: linear-gradient(180deg, #98A0AA 0%, #7E8791 44%, #525962 50%, #8C949E 56%, #6B737D 100%);
+  border: 1px solid #2A2F36;
+}
+
+/* Tactile sculpted key bed */
+.kawai-white-key {
+  background: linear-gradient(180deg, #E8E5DC 0%, #F7F5EE 14%, #F9F8F3 84%, #DCD8CC 100%);
+  box-shadow: inset 0 6px 8px -5px rgba(0, 0, 0, 0.32), inset 1px 0 0 rgba(255, 255, 255, 0.9);
+}
+.kawai-white-key-active {
+  background: linear-gradient(180deg, #D5D2C7 0%, #E7E4DA 20%, #E2DFD4 90%, #CAC6B9 100%);
+  box-shadow: inset 0 10px 12px -6px rgba(0, 0, 0, 0.45);
+  transform: translateY(2px);
+}
+.kawai-black-key {
+  background: linear-gradient(180deg, #2B2E33 0%, #17191D 26%, #111316 82%, #2F3339 92%, #08090B 100%);
+  box-shadow: 0 5px 8px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18), inset -1px 0 0 rgba(255, 255, 255, 0.08);
+}
+.kawai-black-key-active {
+  background: linear-gradient(180deg, #1E2024 0%, #0E1012 85%, #23262B 100%);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.75);
+  transform: translateY(2px);
+}
+
+/* Classic Kawai red jewel power indicator */
+.kawai-jewel-on {
+  background: radial-gradient(circle at 35% 30%, #FF9B8C 0%, #F03728 38%, #A5140C 78%, #4F0804 100%);
+  box-shadow: 0 0 10px 2px rgba(240, 55, 40, 0.75), inset 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+.kawai-jewel-off {
+  background: radial-gradient(circle at 35% 30%, #7C3732 0%, #4A1916 55%, #220B0A 100%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

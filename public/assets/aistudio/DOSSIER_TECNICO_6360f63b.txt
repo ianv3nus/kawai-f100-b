@@ -1,0 +1,383 @@
+# KAWAI 100F / TEISCO S-100F
+## DOSSIER TÉCNICO INTEGRADO
+### Reconstrucción electrónica del VCF original y preparación de su emulación DSP
+
+**Objetivo:** reconstruir íntegramente el VCF original del Kawai 100F, incluyendo topología, componentes, terminales, conexiones, polarización, realimentación y comportamiento eléctrico.
+
+**Objetivo posterior:** desarrollar una emulación DSP fiel al circuito físico original, conservando sus características particulares y permitiendo validar su comportamiento.
+
+**Estado:** investigación documental y electrónica avanzada; reconstrucción terminal por terminal pendiente de cierre y verificación.
+
+---
+
+# 1. PRINCIPIO FUNDAMENTAL
+
+Esta investigación NO debe comenzar desde cero ni limitarse a interpretar el PDF del Service Manual.
+
+Ya existe una investigación previa que debe aprovecharse íntegramente.
+
+Se dispone de:
+- Manual de servicio Kawai 100F.
+- Manual de usuario Kawai 100F.
+- Esquema eléctrico Teisco S-100F.
+- Análisis electrónico independiente del VCF/VCA.
+- Datasheets de componentes semiconductores.
+- Fotografías del interior y placas del instrumento.
+- Documentación técnica sobre la arquitectura funcional.
+- Información sobre modificaciones CV/Gate posteriores.
+
+La IA debe integrar toda esta información y utilizar el esquema original como referencia primaria para validar las conexiones.
+
+No debe repetir investigaciones ya realizadas sin necesidad. Debe aprovechar sus resultados y concentrarse en resolver las cuestiones eléctricas pendientes.
+
+# 2. FUENTES Y JERARQUÍA DE EVIDENCIA
+
+## 2.1. Documentación original Kawai
+
+### Service Manual
+Fuente primaria para:
+- Esquema eléctrico.
+- Componentes.
+- Valores.
+- Conexiones.
+- Alimentaciones.
+- Relaciones entre bloques.
+
+Páginas especialmente importantes:
+- Página 4: leyenda de componentes y semiconductores.
+- Página 5: esquema eléctrico completo.
+
+Documento:
+https://www.synthxl.com/wp-content/uploads/2018/02/Kawai-100F-Service-Manual.pdf
+
+### Owner's Manual
+Fuente primaria para:
+- Arquitectura funcional.
+- Funcionamiento del VCF.
+- Control PEAK.
+- CUT OFF.
+- Modulación.
+- Relación con VCO, VCA y HPF.
+- Comportamiento del instrumento.
+
+Documento:
+https://www.synthxl.com/wp-content/uploads/2018/02/Kawai-100F-Owner-Manual.pdf
+
+El manual establece la ruta general:
+
+VCO / NOISE / AUDIO INPUT → VCF → VCA → HPF → volumen → salidas.
+
+La selección de fuente es exclusiva: no debe modelarse como una mezcla de las tres entradas.
+
+El VCF es pasa-bajos y dispone de control de frecuencia y resonancia. La resonancia elevada puede llevarlo a autooscilación.
+
+## 2.2. Esquema Teisco S-100F
+
+Fuente complementaria para contrastar la documentación Kawai.
+
+Referencia:
+https://www.emusic-diy.org/_media/manuals%3Ateiscomanuals%3As100f.gif
+
+Debe comprobarse si existen diferencias entre las variantes Kawai y Teisco, sin asumir que sus esquemas son idénticos en todos los detalles.
+
+## 2.3. Análisis electrónico independiente VCF/VCA
+
+Debe recuperarse y utilizarse el análisis electrónico independiente investigado anteriormente.
+
+Este análisis aporta:
+- Interpretación de la arquitectura del filtro.
+- Cuatro etapas de filtrado.
+- Transistores apareados.
+- Buffers FET.
+- Análisis de polarización.
+- Cálculos de ganancia.
+- Análisis de la realimentación PEAK.
+- Comportamiento de resonancia.
+- Autooscilación.
+- Interacción VCF–VCA.
+- Modificaciones experimentales para estudiar el comportamiento del circuito.
+
+Sus cálculos son evidencia secundaria: deben contrastarse con el esquema de fábrica y no tratarse automáticamente como mediciones originales del fabricante.
+
+## 2.4. Documentación técnica de componentes
+
+Consultar los datasheets de:
+- 2SC1583.
+- 2SC536G.
+- 2SA564R.
+- 2SK44D.
+- µPC1458C.
+- Otros semiconductores que aparezcan identificados en el esquema.
+
+Debe utilizarse la información de los fabricantes para establecer:
+- Pinout.
+- Polaridad.
+- Características eléctricas.
+- Tipo de transistor.
+- Parámetros relevantes.
+- Límites de operación.
+
+No deducir el pinout exclusivamente por la forma gráfica del símbolo.
+
+## 2.5. Fotografías del hardware
+
+Utilizar el archivo fotográfico de reparación del Kawai S-100F como fuente complementaria.
+
+Referencia:
+https://studiorepair.com/gallery/Kawai/S-100F/index.html
+
+Las fotografías pueden ayudar a:
+- Contrastar encapsulados.
+- Identificar componentes.
+- Reconocer la disposición de las placas.
+- Detectar posibles diferencias entre revisiones.
+- Comprobar si la reconstrucción documental es físicamente plausible.
+
+No utilizar fotografías para sustituir conexiones que deben verificarse en el esquema.
+
+## 2.6. Fuentes de análisis funcional
+
+Utilizar como referencias secundarias:
+- Polynominal.
+- GreatSynthesizers.
+- MatrixSynth.
+- Documentación técnica de Kenton.
+
+Deben ayudar a interpretar el funcionamiento, pero no establecer conexiones eléctricas que no estén documentadas.
+
+Kenton debe tratarse exclusivamente como modificación posterior. Su sistema de 1 V/oct, Gate y Filter CV no forma parte del circuito original.
+
+---
+
+# 3. ARQUITECTURA DEL VCF INVESTIGADA
+
+La investigación previa identifica una estructura de cuatro etapas de transistores, buffers FET y una sección diferencial adicional.
+
+La topología debe reconstruirse a partir de las conexiones, no solamente de su apariencia.
+
+Elementos identificados:
+
+1. Cuatro pares de transistores bipolares en el núcleo.
+2. Condensadores de integración/acoplamiento de aproximadamente 0,22 µF.
+3. Red de resistencias de polarización.
+4. Dos buffers FET laterales.
+5. Par diferencial 2SC1583.
+6. Red inferior de polarización.
+7. Amplificador operacional µPC1458C, IC6 (1/2).
+8. Red de realimentación PEAK.
+9. Red de control CUT OFF.
+10. Entradas de modulación.
+11. Conexiones de alimentación.
+
+No denominar automáticamente el circuito ladder Minimoog convencional. Debe establecerse su topología exacta a partir de sus conexiones.
+
+# 4. COMPONENTES Y VALORES IDENTIFICADOS
+
+Los siguientes valores proceden de la inspección documental y de la investigación independiente. Deben contrastarse individualmente con el esquema original.
+
+## 4.1. Núcleo del filtro
+
+| Elemento | Valor / modelo | Observación |
+|---|---|---|
+| Pares bipolares | 4 pares | Núcleo de filtrado |
+| Condensadores | 0,22 µF | Asociados a las etapas |
+| Resistencias centrales | 150 Ω | Red de polarización |
+| Resistencia superior | 220 Ω | Red central |
+| FET laterales | 2SK44D como candidato | Verificar asignación |
+| Resistencias FET | 56 kΩ | Ramales laterales |
+| Par diferencial adicional | 2SC1583 | Identificado en esquema |
+
+## 4.2. Sección diferencial y polarización
+
+Valores identificados:
+- 470 Ω.
+- 470 Ω.
+- 100 µF.
+- 1 kΩ.
+- 150 kΩ.
+- 390 kΩ.
+- 1,8 kΩ.
+
+Deben seguirse individualmente los terminales de los transistores y las conexiones de cada resistencia.
+
+## 4.3. Etapa operacional y PEAK
+
+| Elemento | Valor |
+|---|---:|
+| Operacional | µPC1458C |
+| Potenciómetro PEAK | 100 kΩ(A) |
+| Condensador asociado | 10 µF |
+| Resistencias de la etapa | 10 kΩ |
+| Resistencias de realimentación | 560 kΩ |
+| Resistencia de conexión | 150 Ω |
+
+No asumir que todos estos componentes pertenecen a una única red. Deben separarse las conexiones de entrada, amplificación, referencia y retorno.
+
+## 4.4. CUT OFF y modulaciones
+
+| Control | Valor |
+|---|---|
+| CUT OFF | 50 kΩ(B) |
+| FILTER ADJ. | 50 kΩ(A) |
+| EXP. | Entrada externa |
+| LFO | 50 kΩ(A) |
+| ENV | 50 kΩ(A) |
+| ENV I | 50 kΩ(A) |
+
+Resistencias asociadas identificadas:
+- 82 kΩ.
+- 47 kΩ.
+- 82 kΩ.
+- 560 kΩ.
+- 100 kΩ.
+
+Hay que establecer cómo se combinan eléctricamente las señales y a qué nodos llegan.
+
+# 5. ALIMENTACIONES
+
+El esquema incluye:
+- +15 V.
+- −15 V.
+- +10 V.
+- Masa.
+
+Debe reconstruirse la distribución real de estas alimentaciones.
+
+No asumir que todos los bloques utilizan los mismos rieles ni que las alimentaciones del operacional aparecen en la misma región del dibujo que sus entradas y salida.
+
+# 6. ANÁLISIS CUANTITATIVO PREEXISTENTE
+
+El análisis electrónico independiente aporta los siguientes valores aproximados:
+
+| Parámetro | Valor informado |
+|---|---:|
+| Señal de entrada | 8 Vpp |
+| Atenuación previa | 1/125 |
+| Señal aplicada al núcleo | 64 mVpp |
+| Ganancia aproximada del ladder | 1/4 |
+| Ganancia posterior | 112 |
+| Ganancia total calculada | 0,224 |
+
+Cálculo:
+
+Gtotal = (1/125) × (1/4) × 112 = 0,224
+
+Estos datos deben ser reproducidos matemáticamente a partir de la topología y los componentes.
+
+No se deben modificar componentes para hacer coincidir los resultados.
+
+Si los cálculos no coinciden con el circuito original, investigar la discrepancia.
+
+# 7. REALIMENTACIÓN PEAK
+
+Esta sección merece especial atención.
+
+La investigación previa identifica:
+- Potenciómetro de 100 kΩ(A).
+- Condensador de 10 µF.
+- Red de resistencias.
+- Relación con la etapa operacional.
+- Retorno hacia el núcleo de filtrado.
+
+El análisis independiente describe realimentación positiva y resonancia residual incluso con PEAK en su posición mínima.
+
+También describe modificaciones experimentales, entre ellas la utilización de una resistencia de 470 Ω para reducir la realimentación residual.
+
+**Las modificaciones experimentales no deben incorporarse al modelo original.**
+
+La IA debe:
+1. Seguir el camino de señal desde la salida.
+2. Identificar los terminales del potenciómetro.
+3. Seguir el condensador y su polaridad.
+4. Determinar el nodo de retorno.
+5. Identificar el punto de inyección.
+6. Establecer la relación de fase.
+7. Calcular la ganancia de lazo.
+8. Estudiar las condiciones de resonancia y autooscilación.
+
+# 8. COMPORTAMIENTO FUNCIONAL QUE DEBE PRESERVARSE
+
+El manual de usuario y las fuentes técnicas describen:
+
+- Filtro pasa-bajos.
+- Cuatro polos / aproximadamente 24 dB por octava.
+- Control CUT OFF.
+- Control PEAK.
+- Autooscilación con resonancia elevada.
+- Modulación por ENV I.
+- Modulación por LFO.
+- Modulación por expresión.
+- Interacción con el sistema de envolventes.
+
+El rango de frecuencia anunciado en documentación promocional es aproximadamente 16 Hz–32 kHz. Debe clasificarse como especificación documental, no como curva de medición.
+
+El análisis DSP posterior debe preservar:
+- Curva de corte.
+- Pendiente.
+- Ganancia.
+- Resonancia.
+- Saturación y limitaciones reales.
+- Dependencia de la frecuencia.
+- Interacción entre etapas.
+- Autooscilación.
+- Relación con el VCA.
+
+No aplicar compensaciones automáticas de volumen que eliminen el comportamiento original.
+
+# 9. DISCREPANCIAS Y CUESTIONES PENDIENTES
+
+La investigación debe mantener explícitamente estas cuestiones:
+
+1. Asignación exacta de cada semiconductor a cada posición.
+2. Pinout y terminales de todos los transistores.
+3. Conexiones exactas de los cuatro pares.
+4. Función individual de los buffers FET.
+5. Topología de la sección inferior de polarización.
+6. Conexiones completas del 2SC1583.
+7. Conexiones de IC6.
+8. Camino exacto de realimentación PEAK.
+9. Polaridad y conexión del condensador de 10 µF.
+10. Relación eléctrica de las redes CUT OFF y modulación.
+11. Ganancia real de cada etapa.
+12. Comportamiento de resonancia según la posición de PEAK.
+
+Las diferencias entre fuentes deben registrarse y resolverse con evidencia.
+
+# 10. RESULTADO FINAL DE LA INVESTIGACIÓN
+
+Se deben entregar:
+
+- Inventario de componentes.
+- Matriz completa de terminales.
+- Mapa de nodos.
+- Netlist eléctrica.
+- Diagrama de bloques eléctricos.
+- Diagrama de señal.
+- Diagrama de polarización.
+- Diagrama de realimentación PEAK.
+- Análisis de CUT OFF y modulación.
+- Cálculos de ganancia.
+- Análisis de resonancia.
+- Informe de discrepancias.
+- Registro de evidencia y nivel de confianza.
+
+El circuito debe poder reconstruirse sin recurrir a suposiciones.
+
+# 11. FASE POSTERIOR: ESPECIFICACIÓN DSP
+
+Solo después de aprobar la reconstrucción eléctrica:
+
+1. Formular el modelo matemático del circuito.
+2. Determinar qué elementos requieren modelado no lineal.
+3. Estudiar la dependencia de Q respecto de la frecuencia.
+4. Modelar el comportamiento de los pares diferenciales.
+5. Modelar la interacción de buffers y etapas.
+6. Reconstruir la red PEAK.
+7. Modelar la respuesta de autooscilación.
+8. Integrar la interacción VCF–VCA.
+9. Definir pruebas de validación.
+10. Preparar la implementación DSP.
+
+La implementación debe ser original y no depender de código o recursos propietarios de terceros.
+
+**PRINCIPIO RECTOR: reproducir el comportamiento eléctrico del Kawai 100F original, no diseñar un filtro moderno que simplemente se le parezca.**

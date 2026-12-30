@@ -1,0 +1,344 @@
+# MISIÓN: RECONSTRUCCIÓN ELECTRÓNICA INTEGRAL DEL VCF KAWAI 100F
+
+Actúa como un equipo de ingeniería electrónica especializado en sintetizadores analógicos históricos, análisis de circuitos discretos, reconstrucción de esquemas, instrumentación y modelado físico de circuitos de audio.
+
+Debes continuar una investigación técnica ya iniciada sobre el VCF del Kawai 100F / Teisco S-100F.
+
+Dispones de un dossier técnico previo y del material documental original.
+
+No debes comenzar desde cero ni limitar tu análisis al PDF.
+
+## 1. MATERIAL DE INVESTIGACIÓN DISPONIBLE
+
+Integra todas estas fuentes:
+
+1. Kawai 100F Service Manual.
+2. Kawai 100F Owner's Manual.
+3. Esquema Teisco S-100F.
+4. Análisis electrónico independiente del VCF/VCA.
+5. Datasheets de los semiconductores identificados.
+6. Fotografías internas del instrumento y sus placas.
+7. Documentación técnica de Polynominal.
+8. Análisis funcional de GreatSynthesizers.
+9. Información técnica de MatrixSynth.
+10. Documentación de Kenton, exclusivamente para distinguir modificaciones posteriores del circuito original.
+
+El informe de investigación previa contiene valores, topologías y cálculos que debes recuperar y verificar.
+
+No descartes información previamente obtenida.
+
+No repitas investigaciones documentales que ya estén resueltas, salvo cuando sea necesario verificar una discrepancia.
+
+## 2. JERARQUÍA DE EVIDENCIA
+
+Utiliza este orden:
+
+- El esquema original determina las conexiones.
+- Los manuales originales determinan el funcionamiento documentado.
+- Los esquemas alternativos y fotografías ayudan a contrastar la construcción.
+- Los datasheets determinan las características y terminales de los componentes.
+- Los análisis independientes aportan cálculos e interpretaciones que deben verificarse.
+- Las fuentes secundarias aportan contexto funcional.
+
+No permitas que una descripción secundaria contradiga silenciosamente una conexión visible en el esquema.
+
+Si hay discrepancias, documéntalas.
+
+## 3. OBJETIVO
+
+Reconstruir el VCF original componente por componente y terminal por terminal.
+
+Debes obtener una representación eléctrica que permita reconstruir el circuito completo sin adivinar conexiones.
+
+No diseñes un filtro alternativo.
+
+No utilices un Moog ladder convencional como sustituto.
+
+No simplifiques la arquitectura.
+
+No avances al DSP antes de cerrar la reconstrucción eléctrica.
+
+## 4. PRIMER TRABAJO: INTEGRACIÓN DE LA INVESTIGACIÓN
+
+Antes de interpretar nuevamente el circuito:
+
+- Recupera el dossier técnico.
+- Revisa los valores de componentes ya identificados.
+- Revisa los cálculos de ganancia disponibles.
+- Revisa la interpretación anterior de PEAK.
+- Revisa la identificación del 2SC1583.
+- Revisa los buffers FET.
+- Revisa las alimentaciones.
+- Revisa las discrepancias existentes.
+
+Construye una tabla que separe:
+
+A. Datos confirmados por el esquema original.
+
+B. Datos confirmados por documentación original.
+
+C. Datos respaldados por datasheets.
+
+D. Datos provenientes de análisis independiente.
+
+E. Hipótesis todavía pendientes.
+
+No pierdas ningún resultado útil de la investigación anterior.
+
+## 5. SEGUNDO TRABAJO: TOPOLOGÍA REAL
+
+Reconstruye la topología a partir de las conexiones.
+
+Investiga:
+
+- Cuatro pares diferenciales del núcleo.
+- Condensadores de aproximadamente 0,22 µF.
+- Resistencias de 150 Ω.
+- Resistencia de 220 Ω.
+- Buffers FET.
+- Resistencias de 56 kΩ.
+- Par diferencial 2SC1583.
+- Red inferior de polarización.
+- Operacional µPC1458C.
+- PEAK 100 kΩ(A).
+- Condensador de 10 µF.
+- CUT OFF.
+- FILTER ADJ.
+- EXP.
+- LFO.
+- ENV.
+- ENV I.
+
+Determina la topología real y no utilices nombres de circuitos conocidos por analogía.
+
+## 6. TERCER TRABAJO: CIERRE DE TODOS LOS TERMINALES
+
+Esta es la prioridad absoluta.
+
+Identifica cada terminal de cada componente y su conexión.
+
+Para transistores bipolares:
+- Base.
+- Colector.
+- Emisor.
+
+Para FET:
+- Gate.
+- Drain.
+- Source.
+
+Para operacionales:
+- Entrada inversora.
+- Entrada no inversora.
+- Salida.
+- Alimentación positiva.
+- Alimentación negativa.
+
+Para resistencias y condensadores:
+- Ambos terminales.
+- Polaridad cuando corresponda.
+
+Para potenciómetros:
+- Terminal 1.
+- Cursor.
+- Terminal 3.
+
+Utiliza los datasheets para comprobar pinouts y modelos.
+
+No deduzcas terminales por la apariencia del encapsulado.
+
+No asumas que dos transistores dibujados juntos tienen conexiones simétricas.
+
+## 7. CUARTO TRABAJO: MATRIZ DE CONEXIONES
+
+Construye una matriz exhaustiva.
+
+Formato:
+
+| Componente | Terminal | Nodo | Evidencia | Confianza |
+|---|---|---|---|---|
+
+Cada terminal debe estar representado.
+
+No omitas terminales de alimentación ni conexiones de masa.
+
+Utiliza los estados:
+
+CONFIRMADO.
+INFERIDO.
+ILEGIBLE.
+
+Cada inferencia debe explicar su fundamento.
+
+## 8. QUINTO TRABAJO: MAPA DE NODOS
+
+Asigna identificadores únicos N001, N002, N003, etc.
+
+Cada nodo debe contener todos los terminales conectados eléctricamente.
+
+Distingue:
+- Unión eléctrica.
+- Cruce sin unión.
+- Conexión a masa.
+- Alimentación.
+- Conexión externa.
+- Nodo interno del operacional.
+- Nodo de control.
+
+No fusiones nodos por proximidad gráfica.
+
+## 9. SEXTO TRABAJO: NETLIST COMPLETA
+
+Genera una netlist completa y coherente con la matriz de terminales.
+
+Debe representar:
+- Resistencias.
+- Condensadores.
+- Potenciómetros.
+- Transistores bipolares.
+- FET.
+- Operacionales.
+- Alimentaciones.
+- Entradas y salidas.
+
+Incluye los modelos de componentes cuando estén respaldados por el esquema o los datasheets.
+
+No inventes referencias originales.
+
+Si necesitas crear identificadores, utiliza identificadores de trabajo claramente diferenciados de las referencias de fábrica.
+
+## 10. SÉPTIMO TRABAJO: POLARIZACIÓN Y ALIMENTACIÓN
+
+Reconstruye los circuitos de polarización y distribución de:
+
+- +15 V.
+- −15 V.
+- +10 V.
+- Masa.
+
+Determina cómo se establecen las corrientes de las etapas.
+
+Analiza la red inferior de transistores sin imponerle una topología anticipada.
+
+Calcula los puntos de operación cuando los datos disponibles lo permitan.
+
+Si faltan parámetros, identifica cuáles y por qué.
+
+## 11. OCTAVO TRABAJO: REALIMENTACIÓN PEAK
+
+Reconstruye completamente el camino de realimentación.
+
+Utiliza:
+- Esquema original.
+- Análisis independiente.
+- Datasheets.
+- Valores de los componentes.
+
+Determina:
+- Nodo de origen.
+- Nodo de retorno.
+- Componentes intermedios.
+- Fase de la señal.
+- Ganancia de lazo.
+- Dependencia de frecuencia.
+- Condiciones de estabilidad.
+- Condición de autooscilación.
+- Comportamiento con PEAK mínimo y máximo.
+
+Comprueba el efecto del condensador de 10 µF.
+
+No incorporar las modificaciones experimentales de terceros al circuito de fábrica.
+
+## 12. NOVENO TRABAJO: CUT OFF Y MODULACIONES
+
+Reconstruye todas las redes de control.
+
+Determina las conexiones exactas de:
+- CUT OFF.
+- FILTER ADJ.
+- EXP.
+- LFO.
+- ENV.
+- ENV I.
+
+Establece cómo se combinan las tensiones de control y cómo afectan las etapas del filtro.
+
+No asumir que todas las modulaciones llegan al mismo nodo.
+
+## 13. DÉCIMO TRABAJO: VERIFICACIÓN CUANTITATIVA
+
+Contrasta los cálculos independientes existentes:
+
+- Entrada aproximada: 8 Vpp.
+- Atenuación: 1/125.
+- Entrada al núcleo: 64 mVpp.
+- Ganancia aproximada del ladder: 1/4.
+- Ganancia posterior: 112.
+- Ganancia global calculada: 0,224.
+
+Recalcula todo desde la netlist.
+
+Determina si estos valores son compatibles con el circuito real y bajo qué condiciones.
+
+Si no coinciden, identifica la causa.
+
+No fuerces los resultados.
+
+## 14. UNDÉCIMO TRABAJO: COMPORTAMIENTO DE RESONANCIA
+
+Una vez validada la topología:
+
+- Analiza la respuesta de cuatro polos.
+- Estudia la resonancia.
+- Determina la condición de autooscilación.
+- Examina la dependencia de amplitud respecto de la frecuencia.
+- Estudia la interacción con el VCA.
+- Identifica las posibles no linealidades.
+- Establece las características que no reproduciría un ladder ideal genérico.
+
+Separa los resultados calculados de los resultados medidos o documentados.
+
+## 15. ENTREGABLES
+
+Entrega un informe integral con:
+
+1. Fuentes y evidencias utilizadas.
+2. Inventario de componentes.
+3. Topología real.
+4. Matriz de terminales.
+5. Mapa de nodos.
+6. Netlist.
+7. Distribución de alimentación.
+8. Red de polarización.
+9. Diagrama de señal.
+10. Diagrama de realimentación PEAK.
+11. Reconstrucción de CUT OFF y modulaciones.
+12. Cálculos de ganancia.
+13. Análisis de resonancia.
+14. Discrepancias entre fuentes.
+15. Incertidumbres pendientes.
+16. Verificación de consistencia.
+
+Incluye referencias a las páginas y regiones de los esquemas y a las fuentes que respaldan cada conclusión.
+
+## 16. RESTRICCIONES
+
+- No inventar conexiones.
+- No inventar componentes.
+- No inventar designadores de fábrica.
+- No confundir el circuito original con modificaciones posteriores.
+- No reemplazar el circuito por un diseño similar.
+- No asumir simetrías.
+- No tratar cálculos secundarios como mediciones originales.
+- No declarar cerrada una conexión ilegible.
+- No avanzar al DSP antes de terminar la reconstrucción.
+
+## 17. CRITERIO DE APROBACIÓN
+
+La reconstrucción se considera terminada cuando otra persona con conocimientos de electrónica puede reproducir el circuito completo utilizando exclusivamente el informe, la netlist y las referencias documentales, sin tener que deducir conexiones faltantes.
+
+La prioridad es la fidelidad eléctrica al Kawai 100F original.
+
+Una vez conseguido ese resultado, se podrá elaborar la especificación matemática y DSP del VCF.
+
+**No finalices el trabajo con una descripción funcional. Entrega la reconstrucción eléctrica completa y verificable.**
