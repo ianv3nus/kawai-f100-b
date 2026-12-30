@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from 'react';
-import { OverviewView } from './components/OverviewView';
-import { SchematicView } from './components/SchematicView';
-import { NetlistView } from './components/NetlistView';
-import { AnalysisView } from './components/AnalysisView';
+import { lazy, Suspense, useState } from 'react';
 import { SynthView } from './components/SynthView';
-import { ExportModal } from './components/ExportModal';
+
+// The synth is the landing tab; the documentation views load only when opened.
+const OverviewView = lazy(() => import('./components/OverviewView').then((m) => ({ default: m.OverviewView })));
+const SchematicView = lazy(() => import('./components/SchematicView').then((m) => ({ default: m.SchematicView })));
+const NetlistView = lazy(() => import('./components/NetlistView').then((m) => ({ default: m.NetlistView })));
+const AnalysisView = lazy(() => import('./components/AnalysisView').then((m) => ({ default: m.AnalysisView })));
+const ExportModal = lazy(() => import('./components/ExportModal').then((m) => ({ default: m.ExportModal })));
 
 type TabId = 'resumen' | 'esquema' | 'netlist' | 'calculos' | 'sintetizador';
 
@@ -92,10 +94,12 @@ export default function App() {
             : 'flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-10'
         }
       >
+        <Suspense fallback={null}>
         {activeTab === 'resumen' && <OverviewView onNavigate={(t) => setActiveTab(t)} />}
         {activeTab === 'esquema' && <SchematicView />}
         {activeTab === 'netlist' && <NetlistView />}
         {activeTab === 'calculos' && <AnalysisView />}
+        </Suspense>
         {activeTab === 'sintetizador' && <SynthView />}
       </main>
 
@@ -108,7 +112,11 @@ export default function App() {
         </footer>
       )}
 
-      <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
+      {exportOpen && (
+        <Suspense fallback={null}>
+          <ExportModal open onClose={() => setExportOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

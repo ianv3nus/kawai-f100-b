@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronRight, Plus, X } from 'lucide-react';
 import {
   TEISCO_PEDAL_MAP,
@@ -801,7 +801,8 @@ interface TeiscoPedalboardProps {
   onLiveChange?: (next: PedalSlotState[], commit: boolean) => void;
 }
 
-export function TeiscoPedalboard({ slots, onChange, onLiveChange }: TeiscoPedalboardProps) {
+// Memoized: playing notes re-renders SynthView, but not this panel.
+export const TeiscoPedalboard = memo(function TeiscoPedalboard({ slots, onChange, onLiveChange }: TeiscoPedalboardProps) {
   const [openIdx, setOpenIdx] = useState<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -1193,4 +1194,4 @@ export function TeiscoPedalboard({ slots, onChange, onLiveChange }: TeiscoPedalb
       })}
     </div>
   );
-}
+});

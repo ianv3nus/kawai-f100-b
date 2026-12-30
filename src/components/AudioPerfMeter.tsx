@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Activity, Check, Copy, RotateCcw, Shield, X } from 'lucide-react';
 import type {
   AudioDiagnostics,
@@ -85,7 +85,8 @@ function EventList({
   );
 }
 
-export function AudioPerfMeter({
+// Memoized: playing notes re-renders SynthView, but not this panel.
+export const AudioPerfMeter = memo(function AudioPerfMeter({
   engineRef,
   audioOn,
 }: {
@@ -570,4 +571,4 @@ export function AudioPerfMeter({
       )}
     </div>
   );
-}
+});

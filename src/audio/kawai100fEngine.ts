@@ -115,6 +115,7 @@ export class Kawai100FEngine {
   private analyser: AnalyserNode | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
   private poweredOn = true;
+  private suspendTimer: ReturnType<typeof setTimeout> | null = null;
   private params: KawaiSynthParams = { ...DEFAULT_SYNTH_PARAMS };
   private pedalSlots: PedalSlotState[] = DEFAULT_PEDAL_SLOTS.map((s) => ({ ...s, knobs: { ...s.knobs } }));
   private rv4State: Rv4State = cloneRv4State(DEFAULT_RV4_STATE);
@@ -360,9 +361,21 @@ export class Kawai100FEngine {
     if (this.latencyHint === next) return;
     this.latencyHint = next;
     if (!this.ctx) return;
-    // Cleanly tear down and rebuild AudioContext preserving all params, pedals, RV-4, and A/B flags
+    // Cleanly tear down and rebuild AudioContext preserving all params, pedals, RV-4, mic and A/B flags
+    const micStream = this.micSource?.mediaStream ?? null;
+    this.micSource?.disconnect();
+    this.micSource = null;
     this.dispose();
     await this.buildGraph();
+    if (micStream) this.connectMic(micStream);
+  }
+
+  private connectMic(stream: MediaStream): void {
+    const ctx = this.ctx as AudioContext | null;
+    const voice = this.voice as AudioWorkletNode | null;
+    if (!ctx || !voice) return;
+    this.micSource = ctx.createMediaStreamSource(stream);
+    this.micSource.connect(voice);
   }
 
   public getUiStatus(): UiDiagStatus {
@@ -637,8 +650,8 @@ export class Kawai100FEngine {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
       this.micSource?.disconnect();
-      this.micSource = this.ctx.createMediaStreamSource(stream);
-      this.micSource.connect(this.voice);
+      this.micSource?.mediaStream.getTracks().forEach((t) => t.stop());
+      this.connectMic(stream);
       return true;
     } catch {
       return false;
@@ -653,9 +666,21 @@ export class Kawai100FEngine {
 
   public setPower(on: boolean): void {
     this.poweredOn = on;
-    if (!on) this.allNotesOff();
-    else if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
+    this.cancelSuspend();
+    if (!on) {
+      this.allNotesOff();
+      // Stop all DSP once delay/reverb tails have died out behind the muted master.
+      this.suspendTimer = setTimeout(() => {
+        this.suspendTimer = null;
+        this.ctx?.suspend().catch(() => {});
+      }, 6000);
+    } else if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
     this.rampMaster();
+  }
+
+  private cancelSuspend(): void {
+    if (this.suspendTimer !== null) clearTimeout(this.suspendTimer);
+    this.suspendTimer = null;
   }
 
   public setPitchBend(bipolar: number): void {
@@ -677,6 +702,7 @@ export class Kawai100FEngine {
   }
 
   public dispose(): void {
+    this.cancelSuspend();
     this.send({ type: 'dispose' });
     this.limiterNode?.port.postMessage({ type: 'dispose' });
     this.pedalboard?.dispose();

@@ -823,12 +823,19 @@ export function SynthView() {
       }, 180);
     };
 
-    const draw = () => {
+    // 30 fps is plenty for a small scope and halves its main-thread cost.
+    let lastDraw = 0;
+    const draw = (now: number) => {
       if (cancelled) return;
       if (document.hidden) {
         scheduleProbe();
         return;
       }
+      if (now - lastDraw < 30) {
+        rafRef.current = requestAnimationFrame(draw);
+        return;
+      }
+      lastDraw = now;
 
       const analyser = engineRef.current?.getAnalyser();
       if (!analyser) {
@@ -846,7 +853,7 @@ export function SynthView() {
 
       if (maxDev <= 1) {
         silentFrames++;
-        if (silentFrames >= 20) {
+        if (silentFrames >= 10) {
           drawBaseline();
           scheduleProbe();
           return;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Power, RotateCcw } from 'lucide-react';
 import {
   DEFAULT_RV4_STATE,
@@ -176,7 +176,8 @@ interface KawaiRv4RackProps {
   onLiveChange?: (next: Rv4State, commit: boolean) => void;
 }
 
-export function KawaiRv4Rack({ state, onChange, onLiveChange }: KawaiRv4RackProps) {
+// Memoized: playing notes re-renders SynthView, but not this panel.
+export const KawaiRv4Rack = memo(function KawaiRv4Rack({ state, onChange, onLiveChange }: KawaiRv4RackProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const lcdNoteRef = useRef<HTMLDivElement | null>(null);
   const liveStateRef = useRef<Rv4State>(state);
@@ -668,4 +669,4 @@ export function KawaiRv4Rack({ state, onChange, onLiveChange }: KawaiRv4RackProp
       </div>
     </aside>
   );
-}
+});

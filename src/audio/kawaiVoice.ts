@@ -342,12 +342,15 @@ export class KawaiVoice {
     const invVibFade = 1 / CAL.delayVibFadeSec;
     const vibDelay = CAL.delayVibDelaySec;
 
-    // Silent fast-path: only engage when no note is held, no hum/external input,
+    // Silent fast-path: only engage when no note is held, no external input,
     // VCA & envelopes are completely idle, and HPF/DC states have decayed below -120 dB
     // for 8 consecutive blocks (~21 ms at 48 kHz / 128). Zero clicks, full tail, instant wake.
+    // With mains hum on, the idle output is just the hum floor (added after the VCA),
+    // so the ladder can sleep too, unless PEAK is near self-oscillation: there the
+    // filter keeps ringing behind the closed VCA and must stay running.
     const canSleep =
       this.held.length === 0 &&
-      !humActive &&
+      (!humActive || kRes + kSpan * Math.pow(targetPeak, CAL.peakTaper) < 3.6) &&
       srcId !== 2 &&
       targetVcaBase === 0 &&
       this.vcaBase < 1e-6 &&
@@ -369,7 +372,19 @@ export class KawaiVoice {
           this.silentBlocks = 9;
         }
         const blockLen = out.length;
-        out.fill(0);
+        if (humActive) {
+          for (let n = 0; n < blockLen; n++) {
+            this.driftPhase += driftInc;
+            this.mainsPhase += mainsInc;
+            if (this.mainsPhase >= 1) this.mainsPhase -= 1;
+            const w = TWO_PI * this.mainsPhase;
+            const sinW = Math.sin(w);
+            const ripple = 2 * sinW * Math.cos(w);
+            out[n] = hum * (0.0012 * ripple + 0.0007 * sinW + 0.0004 * this.noise());
+          }
+        } else {
+          out.fill(0);
+        }
         this.lfoPhase = (this.lfoPhase + lfoInc * blockLen) % 1;
         this.lfoGateWas = false;
         this.sinceAttackSec += invSr * blockLen;
