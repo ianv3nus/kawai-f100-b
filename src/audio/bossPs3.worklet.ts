@@ -349,6 +349,13 @@ class BossPs3Processor extends AudioWorkletProcessor {
       this.lastRatioSemiB = semiB;
       this.cachedRatioB = Math.pow(2, semiB / 12);
     }
+    if (mode === 11) {
+      const sweepSemi = semiA + (semiB - semiA) * expPos;
+      if (Math.abs(sweepSemi - this.lastRatioSweep) > 1e-4) {
+        this.lastRatioSweep = sweepSemi;
+        this.cachedRatioSweep = Math.pow(2, sweepSemi / 12);
+      }
+    }
     let ratioA = this.cachedRatioA;
     let ratioB = this.cachedRatioB;
     let ratioSweep = this.cachedRatioSweep;
@@ -401,10 +408,11 @@ class BossPs3Processor extends AudioWorkletProcessor {
         wetL = this.readDelay(this.delayBufL, delSamp);
         wetR = this.readDelay(this.delayBufR, delSamp);
       } else if (mode === 4) {
-        const shiftIn = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
-        const det = this.shifterA.process(shiftIn, ratioA, winSamp, false);
-        wetL = det;
-        wetR = det;
+        // Subtle stereo detune widening using mirrored grain offset for authentic PS-3 chorus shimmer
+        const shiftInL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
+        const shiftInR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp) : delayInR;
+        wetL = this.shifterA.process(shiftInL, ratioA, winSamp, false);
+        wetR = this.shifterB.process(shiftInR, 1 / ratioA, winSamp * 1.06, false);
       } else if (mode === 5 || mode === 6 || mode === 7) {
         const shiftInL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
         const shiftInR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp) : delayInR;

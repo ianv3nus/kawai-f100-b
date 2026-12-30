@@ -430,6 +430,8 @@ class Rv4SectionDsp {
       let activeSlot: 'A' | 'B' = 'A';
       let wantedKey = '';
       let activeKey = '';
+      let swapGen = 0;
+      let clearTimer: ReturnType<typeof setTimeout> | null = null;
       let disposed = false;
 
       targetIn.connect(preDelay);
@@ -454,6 +456,11 @@ class Rv4SectionDsp {
             requestImpulse(ctx, kind, revTime, damp, lightMode, false, (buf, readyKey) => {
               if (disposed || readyKey !== wantedKey || readyKey === activeKey) return;
               activeKey = readyKey;
+              const gen = ++swapGen;
+              if (clearTimer !== null) {
+                clearTimeout(clearTimer);
+                clearTimer = null;
+              }
               const t = ctx.currentTime;
               if (!convA.buffer && !convB.buffer) {
                 convA.buffer = buf;
@@ -465,17 +472,36 @@ class Rv4SectionDsp {
                 activeSlot = 'B';
                 gainA.gain.setTargetAtTime(0, t, 0.022);
                 gainB.gain.setTargetAtTime(1, t, 0.022);
+                // Free inactive convolver buffer once crossfade settles to halve reverb CPU
+                clearTimer = setTimeout(() => {
+                  clearTimer = null;
+                  if (!disposed && gen === swapGen && activeSlot === 'B') {
+                    convA.buffer = null;
+                  }
+                }, 180);
               } else {
                 convA.buffer = buf;
                 activeSlot = 'A';
                 gainB.gain.setTargetAtTime(0, t, 0.022);
                 gainA.gain.setTargetAtTime(1, t, 0.022);
+                clearTimer = setTimeout(() => {
+                  clearTimer = null;
+                  if (!disposed && gen === swapGen && activeSlot === 'A') {
+                    convB.buffer = null;
+                  }
+                }, 180);
               }
             });
           }
         },
         dispose: () => {
           disposed = true;
+          if (clearTimer !== null) {
+            clearTimeout(clearTimer);
+            clearTimer = null;
+          }
+          convA.buffer = null;
+          convB.buffer = null;
           try {
             targetIn.disconnect(preDelay);
           } catch {
@@ -696,6 +722,11 @@ class Rv4SectionDsp {
         const dampA = ctx.createBiquadFilter();
         const dampB = ctx.createBiquadFilter();
         const dampC = ctx.createBiquadFilter();
+        const dcA = ctx.createBiquadFilter();
+        const dcB = ctx.createBiquadFilter();
+        const dcC = ctx.createBiquadFilter();
+        dcA.type = dcB.type = dcC.type = 'highpass';
+        dcA.frequency.value = dcB.frequency.value = dcC.frequency.value = 45;
         dampA.type = dampB.type = dampC.type = 'lowpass';
         dampA.frequency.value = dampB.frequency.value = dampC.frequency.value = 4600;
         gA.gain.value = 0.68;
@@ -718,9 +749,12 @@ class Rv4SectionDsp {
         sumMono.connect(dB);
         split.connect(dC, 1);
 
-        dA.connect(dampA);
-        dB.connect(dampB);
-        dC.connect(dampC);
+        dA.connect(dcA);
+        dB.connect(dcB);
+        dC.connect(dcC);
+        dcA.connect(dampA);
+        dcB.connect(dampB);
+        dcC.connect(dampC);
 
         dampA.connect(fbA);
         fbA.connect(dA);
@@ -761,7 +795,7 @@ class Rv4SectionDsp {
               // ignore
             }
             cleanup(
-              [split, merge, inL, inR, sumMono, dA, dB, dC, fbA, fbB, fbC, gA, gBL, gBR, gC, dampA, dampB, dampC]
+              [split, merge, inL, inR, sumMono, dA, dB, dC, fbA, fbB, fbC, gA, gBL, gBR, gC, dcA, dcB, dcC, dampA, dampB, dampC]
             );
           },
         };
@@ -778,9 +812,12 @@ class Rv4SectionDsp {
         const dampA = ctx.createBiquadFilter();
         const dampB = ctx.createBiquadFilter();
         const dampC = ctx.createBiquadFilter();
+        const dcBlock = ctx.createBiquadFilter();
         const fb = ctx.createGain();
         const merge = ctx.createChannelMerger(2);
 
+        dcBlock.type = 'highpass';
+        dcBlock.frequency.value = 45;
         dampA.type = dampB.type = dampC.type = 'lowpass';
         dampA.frequency.value = 5200;
         dampB.frequency.value = 3900;
@@ -796,7 +833,8 @@ class Rv4SectionDsp {
         dampB.connect(dC);
         dC.connect(dampC);
 
-        dampC.connect(fb);
+        dampC.connect(dcBlock);
+        dcBlock.connect(fb);
         fb.connect(dA);
 
         dampA.connect(tapA);
@@ -824,7 +862,7 @@ class Rv4SectionDsp {
             } catch {
               // ignore
             }
-            cleanup([dA, dB, dC, dampA, dampB, dampC, tapA, tapB, tapC, fb, merge]);
+            cleanup([dA, dB, dC, dampA, dampB, dampC, dcBlock, tapA, tapB, tapC, fb, merge]);
           },
         };
       }
@@ -1257,6 +1295,7 @@ export class KawaiRv4Dsp {
   private routing: Rv4RoutingMode | null = null;
   private isMasterConnected = false;
   private masterDisconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private routingTimer: ReturnType<typeof setTimeout> | null = null;
   private lightMode = false;
   private lastState: Rv4State | null = null;
 
@@ -1387,10 +1426,22 @@ export class KawaiRv4Dsp {
     const now = this.input.context.currentTime;
     const routingChanged = this.routing !== null && this.routing !== state.routing;
     if (routingChanged && this.isMasterConnected) {
-      // Micro-fade avoids audible pops when rewiring between SERIE/PARALELO/2x2/MIX
-      this.outGain.gain.setTargetAtTime(0.001, now, 0.004);
-      this.wireRouting(state.routing);
-      this.outGain.gain.setTargetAtTime(0.45 + state.outputLevel * 0.65, now + 0.014, 0.016);
+      // Wait for micro-fade to dip before rewiring nodes so topology changes stay click-free
+      if (this.routingTimer !== null) {
+        clearTimeout(this.routingTimer);
+        this.routingTimer = null;
+      }
+      const nextRouting = state.routing;
+      const targetOutGain = 0.45 + state.outputLevel * 0.65;
+      this.outGain.gain.cancelScheduledValues(now);
+      this.outGain.gain.setTargetAtTime(0.001, now, 0.003);
+      this.routingTimer = setTimeout(() => {
+        this.routingTimer = null;
+        if (this.input.context.state === 'closed') return;
+        this.wireRouting(nextRouting);
+        const t = this.input.context.currentTime;
+        this.outGain.gain.setTargetAtTime(targetOutGain, t, 0.014);
+      }, 14);
     } else {
       this.wireRouting(state.routing);
     }
@@ -1413,12 +1464,24 @@ export class KawaiRv4Dsp {
       this.outGain.gain.setTargetAtTime(0.45 + state.outputLevel * 0.65, now, 0.015);
     }
 
-    // Automatically use lighter IR lengths when 2+ reverb algorithms are active simultaneously
+    // Auto-scale parallel summing bus so 2–4 active parallel sections never clip internally
+    let activeCount = 0;
     let activeReverbCount = 0;
     for (let i = 0; i < 4; i++) {
       const s = state.sections[i];
-      if (!s.bypassed && REVERB_ALGORITHMS.has(s.algorithm)) activeReverbCount++;
+      if (!s.bypassed && s.algorithm !== 'OFF') {
+        activeCount++;
+        if (REVERB_ALGORITHMS.has(s.algorithm)) activeReverbCount++;
+      }
     }
+    const busTrim =
+      state.routing === 'parallel' && activeCount > 1
+        ? 1 / Math.sqrt(activeCount)
+        : state.routing === 'pair_par' && activeCount >= 2
+        ? 0.74
+        : 1.0;
+    this.fxBusOut.gain.setTargetAtTime(busTrim, now, 0.018);
+
     const effectiveLightMode = this.lightMode || activeReverbCount >= 2;
 
     for (let i = 0; i < 4; i++) {
@@ -1476,6 +1539,10 @@ export class KawaiRv4Dsp {
     if (this.masterDisconnectTimer !== null) {
       clearTimeout(this.masterDisconnectTimer);
       this.masterDisconnectTimer = null;
+    }
+    if (this.routingTimer !== null) {
+      clearTimeout(this.routingTimer);
+      this.routingTimer = null;
     }
     for (const s of this.sections) s.dispose();
     try {

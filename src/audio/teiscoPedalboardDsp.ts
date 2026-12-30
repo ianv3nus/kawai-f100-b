@@ -99,10 +99,18 @@ function makeOctaveRectifierCurve(samples = 512): Float32Array<ArrayBuffer> {
   curveCacheMisses++;
   const buf = new ArrayBuffer(samples * 4);
   const curve = new Float32Array(buf);
+  let sum = 0;
   for (let i = 0; i < samples; i++) {
     const x = (i * 2) / (samples - 1) - 1;
-    // Soft full-wave rectifier doubles frequency for classic Foxx Tone Machine upper octave
-    curve[i] = Math.tanh(Math.abs(x) * 3.8) * 1.15 - 0.32;
+    // Full-wave rectifier doubles frequency for authentic Foxx Tone Machine upper octave
+    const y = Math.tanh(Math.abs(x) * 4.2);
+    curve[i] = y;
+    sum += y;
+  }
+  // Remove DC bias completely so switching OCTAVE live never thumps
+  const mean = sum / samples;
+  for (let i = 0; i < samples; i++) {
+    curve[i] = (curve[i] - mean) * 1.45;
   }
   return cacheSet(key, curve);
 }
@@ -207,7 +215,8 @@ class PedalSlotDsp {
       }
     }
 
-    const active = slot.id !== 'none' && !slot.bypassed && this.effect !== null;
+    const moreIndependent = slot.id === 'xeisco-distortion' && (slot.knobs.moreOn ?? 0) >= 0.5;
+    const active = slot.id !== 'none' && (!slot.bypassed || moreIndependent) && this.effect !== null;
     if (active) {
       this.setGraphConnected(true);
       this.dryGain.gain.setTargetAtTime(0, now, 0.006);
@@ -849,7 +858,7 @@ class PedalSlotDsp {
         preEq.frequency.value = 30;
         preEq.Q.value = 0.7;
         topBoost.type = 'highshelf';
-        topBoost.frequency.value = 2600;
+        topBoost.frequency.value = 2300;
         topBoost.gain.value = 0;
         shaper.oversample = '2x';
 
@@ -868,15 +877,15 @@ class PedalSlotDsp {
             const is24v = (slot.knobs.voltage ?? 1) >= 0.5;
             const eq = slot.toggle || 'flat';
 
-            // 3-way EQ toggle: normal (tight low roll-off), treble (top boost), flat (full range)
+            // 3-way EQ toggle: normal (tight low roll-off), treble (Rangemaster top boost), flat (full range)
             if (eq === 'normal') {
-              preEq.frequency.setTargetAtTime(115, now, 0.015);
+              preEq.frequency.setTargetAtTime(110, now, 0.015);
               topBoost.gain.setTargetAtTime(0, now, 0.015);
             } else if (eq === 'treble') {
-              preEq.frequency.setTargetAtTime(185, now, 0.015);
-              topBoost.gain.setTargetAtTime(7.5, now, 0.015);
+              preEq.frequency.setTargetAtTime(220, now, 0.015);
+              topBoost.gain.setTargetAtTime(8.0, now, 0.015);
             } else {
-              preEq.frequency.setTargetAtTime(28, now, 0.015);
+              preEq.frequency.setTargetAtTime(24, now, 0.015);
               topBoost.gain.setTargetAtTime(0, now, 0.015);
             }
 
@@ -904,6 +913,8 @@ class PedalSlotDsp {
         const delay = ctx.createDelay(0.9);
         const dcBlock = ctx.createBiquadFilter();
         const bbdLp = ctx.createBiquadFilter();
+        const bbdLp2 = ctx.createBiquadFilter();
+        const bbdBody = ctx.createBiquadFilter();
         const sat = ctx.createWaveShaper();
         const fb = ctx.createGain();
         const lfo = ctx.createOscillator();
@@ -915,9 +926,16 @@ class PedalSlotDsp {
         dcBlock.type = 'highpass';
         dcBlock.frequency.value = 60;
         bbdLp.type = 'lowpass';
-        bbdLp.frequency.value = 2150;
-        bbdLp.Q.value = 0.7;
-        sat.curve = makeSoftClipCurve(2.0);
+        bbdLp.frequency.value = 2100;
+        bbdLp.Q.value = 0.65;
+        bbdLp2.type = 'lowpass';
+        bbdLp2.frequency.value = 2850;
+        bbdLp2.Q.value = 0.55;
+        bbdBody.type = 'peaking';
+        bbdBody.frequency.value = 420;
+        bbdBody.Q.value = 0.9;
+        bbdBody.gain.value = 2.0;
+        sat.curve = makeSoftClipCurve(2.1);
         sat.oversample = '2x';
         lfo.type = 'sine';
         lfo.start();
@@ -927,10 +945,12 @@ class PedalSlotDsp {
         inNode.connect(delay);
         delay.connect(dcBlock);
         dcBlock.connect(bbdLp);
-        bbdLp.connect(sat);
+        bbdLp.connect(bbdLp2);
+        bbdLp2.connect(bbdBody);
+        bbdBody.connect(sat);
         sat.connect(fb);
         fb.connect(delay);
-        bbdLp.connect(wet);
+        bbdBody.connect(wet);
         wet.connect(out);
         out.connect(wetOut);
         lfo.connect(lfoDepth);
@@ -948,7 +968,7 @@ class PedalSlotDsp {
 
             const delaySec = 0.04 + time * 0.56; // 40ms to 600ms
             delay.delayTime.setTargetAtTime(delaySec, now, 0.038);
-            wet.gain.setTargetAtTime(level * 0.9, now, 0.02);
+            wet.gain.setTargetAtTime(level * 0.88, now, 0.02);
             // Safe ceiling allows musical long repeats / edge of self-oscillation without runaway clipping
             fb.gain.setTargetAtTime(Math.min(0.86, feedback * 0.86), now, 0.02);
             const lfoHz = fast ? 1.2 + rate * 7.2 : 0.18 + rate * 2.1;
@@ -959,7 +979,7 @@ class PedalSlotDsp {
           dispose: () => {
             inNode.disconnect(dry);
             inNode.disconnect(delay);
-            cleanup([dry, wet, delay, dcBlock, bbdLp, sat, fb, lfo, lfoDepth, out], [lfo]);
+            cleanup([dry, wet, delay, dcBlock, bbdLp, bbdLp2, bbdBody, sat, fb, lfo, lfoDepth, out], [lfo]);
           },
         };
       }
@@ -1071,7 +1091,7 @@ class PedalSlotDsp {
             }
             bass.gain.setTargetAtTime((b - 0.5) * 18, now, 0.015);
             treble.gain.setTargetAtTime((tr - 0.5) * 18, now, 0.015);
-            vol.gain.setTargetAtTime(0.2 + level * 1.1, now, 0.015);
+            vol.gain.setTargetAtTime((0.2 + level * 1.1) * (kickOn ? 0.86 : 1.0), now, 0.015);
           },
           dispose: () => {
             inNode.disconnect(kickMid);
@@ -1081,7 +1101,10 @@ class PedalSlotDsp {
       }
 
       case 'xeisco-distortion': {
-        // High-gain British Plexi distortion with Muscle & Tight toggles + independent More boost channel
+        // True dual-channel British Plexi distortion (Muscle & Tight toggles) + independent MORE boost
+        const distDry = ctx.createGain();
+        const distWet = ctx.createGain();
+        const preMore = ctx.createGain();
         const tightHp = ctx.createBiquadFilter();
         const pre = ctx.createGain();
         const shaper = ctx.createWaveShaper();
@@ -1092,6 +1115,8 @@ class PedalSlotDsp {
         const moreClip = ctx.createWaveShaper();
         let lastKey = '';
 
+        distDry.gain.value = 0;
+        distWet.gain.value = 1;
         tightHp.type = 'highpass';
         tightHp.frequency.value = 35;
         tightHp.Q.value = 0.75;
@@ -1103,19 +1128,28 @@ class PedalSlotDsp {
         moreClip.curve = makeSoftClipCurve(1.4, 0.04);
         moreClip.oversample = '2x';
 
+        // Distortion branch
         inNode.connect(tightHp);
         tightHp.connect(pre);
         pre.connect(shaper);
         shaper.connect(tone);
         tone.connect(presence);
         presence.connect(levelGain);
-        levelGain.connect(moreGain);
+        levelGain.connect(distWet);
+        distWet.connect(preMore);
+
+        // Clean bypass branch (lets MORE boost run independently when DIST is bypassed!)
+        inNode.connect(distDry);
+        distDry.connect(preMore);
+
+        preMore.connect(moreGain);
         moreGain.connect(moreClip);
         moreClip.connect(wetOut);
 
         return {
           id,
           update: (slot, now, commit) => {
+            const distOn = !slot.bypassed;
             const gain = slot.knobs.gain ?? 0.68;
             const t = slot.knobs.tone ?? 0.55;
             const pres = slot.knobs.presence ?? 0.52;
@@ -1124,6 +1158,9 @@ class PedalSlotDsp {
             const muscleOn = slot.toggle === 'on';
             const tightOn = (slot.knobs.tight ?? 0) >= 0.5;
             const moreOn = (slot.knobs.moreOn ?? 0) >= 0.5;
+
+            distWet.gain.setTargetAtTime(distOn ? 1 : 0, now, 0.008);
+            distDry.gain.setTargetAtTime(distOn ? 0 : 1, now, 0.008);
 
             tightHp.frequency.setTargetAtTime(tightOn ? 145 : 35, now, 0.015);
             pre.gain.setTargetAtTime((muscleOn ? 2.1 : 1.35) + gain * (muscleOn ? 5.6 : 4.2), now, 0.015);
@@ -1139,7 +1176,8 @@ class PedalSlotDsp {
           },
           dispose: () => {
             inNode.disconnect(tightHp);
-            cleanup([tightHp, pre, shaper, tone, presence, levelGain, moreGain, moreClip]);
+            inNode.disconnect(distDry);
+            cleanup([distDry, distWet, preMore, tightHp, pre, shaper, tone, presence, levelGain, moreGain, moreClip]);
           },
         };
       }

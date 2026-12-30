@@ -392,7 +392,7 @@ export function AudioPerfMeter({
               </button>
             </div>
 
-            {/* latencyHint A/B Selector (default stays 'interactive') */}
+            {/* latencyHint A/B Selector (default is 'balanced') */}
             <div className="flex items-center justify-between gap-1.5 rounded border border-[#232C3A] bg-[#121720] px-1.5 py-1">
               <div className="min-w-0">
                 <div className="font-bold text-[7.5px] text-[#E8ECF2]">Latencia (A/B)</div>

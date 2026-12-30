@@ -547,6 +547,7 @@ function XeiscoLargePopover({
   const is24v = (slot.knobs.voltage ?? 1) >= 0.5;
   const tightOn = (slot.knobs.tight ?? 0) >= 0.5;
   const moreOn = (slot.knobs.moreOn ?? 0) >= 0.5;
+  const distActive = !slot.bypassed;
   const delayMs = Math.round(40 + (slot.knobs.time ?? 0.5) * 560);
   const modelName = def.name.replace(/^Xeisco\s+/i, '').toUpperCase();
 
@@ -636,19 +637,19 @@ function XeiscoLargePopover({
           <div className="flex items-center gap-1.5">
             {isDist && (
               <span
-                title="LED canal MORE (Boost)"
+                title="LED canal MORE (Boost independiente)"
                 style={{
-                  backgroundColor: active && moreOn ? '#FACC15' : '#2E250A',
-                  boxShadow: active && moreOn ? '0 0 9px 2px rgba(250,204,21,0.95)' : 'inset 0 1px 2px rgba(0,0,0,0.85)',
+                  backgroundColor: moreOn ? '#FACC15' : '#2E250A',
+                  boxShadow: moreOn ? '0 0 9px 2px rgba(250,204,21,0.95)' : 'inset 0 1px 2px rgba(0,0,0,0.85)',
                 }}
                 className="w-[8px] h-[8px] rounded-full border border-black/75"
               />
             )}
             <span
-              title="LED principal"
+              title={isDist ? 'LED canal DIST' : 'LED principal'}
               style={{
-                backgroundColor: active ? def.ledColor : '#271414',
-                boxShadow: active ? `0 0 10px 2px ${def.ledColor}` : 'inset 0 1px 2px rgba(0,0,0,0.85)',
+                backgroundColor: (isDist ? distActive : active) ? def.ledColor : '#271414',
+                boxShadow: (isDist ? distActive : active) ? `0 0 10px 2px ${def.ledColor}` : 'inset 0 1px 2px rgba(0,0,0,0.85)',
               }}
               className="w-[9.5px] h-[9.5px] rounded-full border border-black/75"
             />
@@ -740,14 +741,14 @@ function XeiscoLargePopover({
               onToggleBypass();
               e.currentTarget.blur();
             }}
-            title={active ? 'Activar bypass' : 'Encender Distortion'}
+            title={distActive ? 'Apagar Distortion' : 'Encender Distortion'}
             className="rounded-[7px] bg-black/38 border border-white/18 py-2 px-2 flex flex-col items-center gap-1.5 hover:bg-black/50 active:scale-[0.98] transition-all cursor-pointer"
           >
             <span className="w-[34px] h-[22px] rounded-full bg-gradient-to-b from-[#F3F4F6] via-[#9CA3AF] to-[#4B5563] border border-black/75 shadow-[0_3px_6px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center">
               <span className="w-[14px] h-[14px] rounded-full border border-black/45 bg-[#D1D5DB]/85" />
             </span>
             <span className="font-mono text-[8px] font-bold tracking-[0.18em] text-white/85 uppercase">
-              DIST · {active ? 'ON' : 'OFF'}
+              DIST · {distActive ? 'ON' : 'OFF'}
             </span>
           </button>
           <button
@@ -869,7 +870,8 @@ export function TeiscoPedalboard({ slots, onChange, onLiveChange }: TeiscoPedalb
     <div ref={rootRef} className="relative shrink-0 flex items-center gap-[3px]">
       {slots.map((slot, idx) => {
         const def = slot.id !== 'none' ? TEISCO_PEDAL_MAP.get(slot.id) : undefined;
-        const active = Boolean(def && !slot.bypassed);
+        const moreActive = def?.id === 'xeisco-distortion' && (slot.knobs.moreOn ?? 0) >= 0.5;
+        const active = Boolean(def && (!slot.bypassed || moreActive));
         const isOpen = openIdx === idx;
 
         return (
@@ -902,14 +904,38 @@ export function TeiscoPedalboard({ slots, onChange, onLiveChange }: TeiscoPedalb
                     updateSlot(idx, { bypassed: !slot.bypassed });
                     e.currentTarget.blur();
                   }}
-                  title={active ? `Apagar ${def.name}` : `Encender ${def.name}`}
-                  aria-label={active ? `Apagar ${def.name}` : `Encender ${def.name}`}
+                  title={
+                    def.id === 'xeisco-distortion'
+                      ? !slot.bypassed
+                        ? `Apagar DIST en ${def.name}`
+                        : `Encender DIST en ${def.name}`
+                      : active
+                      ? `Apagar ${def.name}`
+                      : `Encender ${def.name}`
+                  }
+                  aria-label={
+                    def.id === 'xeisco-distortion'
+                      ? !slot.bypassed
+                        ? `Apagar DIST en ${def.name}`
+                        : `Encender DIST en ${def.name}`
+                      : active
+                      ? `Apagar ${def.name}`
+                      : `Encender ${def.name}`
+                  }
                   className="relative z-10 w-[13px] h-[18px] flex items-center justify-center shrink-0 cursor-pointer"
                 >
                   <span
                     style={{
-                      backgroundColor: active ? def.ledColor : '#271414',
-                      boxShadow: active ? `0 0 6px 1px ${def.ledColor}` : 'inset 0 1px 1px rgba(0,0,0,0.85)',
+                      backgroundColor: !slot.bypassed
+                        ? def.ledColor
+                        : moreActive
+                        ? '#FACC15'
+                        : '#271414',
+                      boxShadow: !slot.bypassed
+                        ? `0 0 6px 1px ${def.ledColor}`
+                        : moreActive
+                        ? '0 0 6px 1px #FACC15'
+                        : 'inset 0 1px 1px rgba(0,0,0,0.85)',
                     }}
                     className="w-[7px] h-[7px] rounded-full border border-black/60"
                   />
