@@ -822,6 +822,14 @@ export function SynthView() {
   const scheduleParamPatch = useCallback(
     (patch: Partial<KawaiSynthParams>) => {
       pendingParamsRef.current = pendingParamsRef.current ? { ...pendingParamsRef.current, ...patch } : { ...patch };
+      if (document.hidden) {
+        if (paramsRafRef.current !== null) {
+          cancelAnimationFrame(paramsRafRef.current);
+          paramsRafRef.current = null;
+        }
+        flushPendingParams();
+        return;
+      }
       if (paramsRafRef.current === null) {
         paramsRafRef.current = requestAnimationFrame(flushPendingParams);
       }
@@ -1031,6 +1039,13 @@ export function SynthView() {
     };
 
     const onVisibilityOrBlur = () => {
+      if (document.hidden) {
+        if (paramsRafRef.current !== null) {
+          cancelAnimationFrame(paramsRafRef.current);
+          paramsRafRef.current = null;
+        }
+        flushPendingParams();
+      }
       if (document.hidden || !document.hasFocus()) {
         panicAllNotesOff();
       }
@@ -1056,7 +1071,7 @@ export function SynthView() {
       window.removeEventListener('pagehide', panicAllNotesOff);
       document.removeEventListener('visibilitychange', onVisibilityOrBlur);
     };
-  }, [panicAllNotesOff, releaseByPrefix, triggerNoteOff, triggerNoteOn]);
+  }, [flushPendingParams, panicAllNotesOff, releaseByPrefix, triggerNoteOff, triggerNoteOn]);
 
   const togglePower = useCallback(async () => {
     if (!audioOn) {
