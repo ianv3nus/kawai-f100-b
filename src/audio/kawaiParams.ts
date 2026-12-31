@@ -90,7 +90,7 @@ export const DEFAULT_SYNTH_PARAMS: KawaiSynthParams = {
   hpfHz: 20,
   masterVolume: 0.68,
 
-  mainsMode: '220v50',
+  mainsMode: 'clean',
   mainsAmount: 0.2,
 };
 

@@ -38,6 +38,12 @@ function makeSoftClipCurve(amount: number, bias = 0, samples = 512): Float32Arra
   return cacheSet(key, curve);
 }
 
+// Small-signal derivative of makeSoftClipCurve(k, bias=0) at x = 0.
+function softClipSmallSignalGain(amount: number): number {
+  const k = Math.max(0.5, amount);
+  return k / Math.tanh(k);
+}
+
 function makeVelcroFuzzCurve(drive: number, samples = 512): Float32Array<ArrayBuffer> {
   const key = `fuzz:${samples}:${Math.round(drive * 30)}`;
   const hit = CURVE_CACHE.get(key);
@@ -405,11 +411,14 @@ class PedalSlotDsp {
         delay.delayTime.value = 0.32;
         dcBlock.type = 'highpass';
         dcBlock.frequency.value = 60;
+        dcBlock.Q.value = -3; // dB: Butterworth, flat above the corner
         darkFilter.type = 'lowpass';
         darkFilter.frequency.value = 2100;
-        darkFilter.Q.value = 0.65;
-        sat.curve = makeSoftClipCurve(2.2);
+        darkFilter.Q.value = -3; // dB: Butterworth, no resonant peak in the loop
+        const satAmt = 2.2;
+        sat.curve = makeSoftClipCurve(satAmt);
         sat.oversample = '2x';
+        const maxFb = 0.86 / softClipSmallSignalGain(satAmt);
 
         inNode.connect(dry);
         dry.connect(out);
@@ -431,7 +440,8 @@ class PedalSlotDsp {
             const fback = slot.knobs.fback ?? 0.45;
             delay.delayTime.setTargetAtTime(0.045 + time * 0.62, now, 0.035);
             wet.gain.setTargetAtTime(echo * 0.85, now, 0.02);
-            fb.gain.setTargetAtTime(Math.min(0.84, fback * 0.84), now, 0.02);
+            // Compensate for the waveshaper's small-signal slope so repeats always decay cleanly.
+            fb.gain.setTargetAtTime(Math.max(0, Math.min(1, fback)) * maxFb, now, 0.02);
           },
           dispose: () => {
             inNode.disconnect(dry);
@@ -933,18 +943,23 @@ class PedalSlotDsp {
         delay.delayTime.value = 0.32;
         dcBlock.type = 'highpass';
         dcBlock.frequency.value = 60;
+        dcBlock.Q.value = -3; // dB: Butterworth, flat above the corner
         bbdLp.type = 'lowpass';
         bbdLp.frequency.value = 2100;
-        bbdLp.Q.value = 0.65;
+        bbdLp.Q.value = -3; // dB: Butterworth, no resonant peak in the loop
         bbdLp2.type = 'lowpass';
         bbdLp2.frequency.value = 2850;
-        bbdLp2.Q.value = 0.55;
+        bbdLp2.Q.value = -3;
         bbdBody.type = 'peaking';
         bbdBody.frequency.value = 420;
         bbdBody.Q.value = 0.9;
         bbdBody.gain.value = 2.0;
-        sat.curve = makeSoftClipCurve(2.1);
+        const satAmt = 2.1;
+        sat.curve = makeSoftClipCurve(satAmt);
         sat.oversample = '2x';
+        // Account for both the waveshaper slope and +2 dB peaking EQ so loop gain stays strictly < 1.0.
+        const loopPreampGain = softClipSmallSignalGain(satAmt) * Math.pow(10, bbdBody.gain.value / 20);
+        const maxFb = 0.9 / loopPreampGain;
         lfo.type = 'sine';
         lfo.start();
 
@@ -977,9 +992,7 @@ class PedalSlotDsp {
             const delaySec = 0.04 + time * 0.56; // 40ms to 600ms
             delay.delayTime.setTargetAtTime(delaySec, now, 0.038);
             wet.gain.setTargetAtTime(level * 0.88, now, 0.02);
-            // The saturator and body EQ inside the loop add about 2.7x gain, so scale for it:
-            // loop gain is ~0.5 at the default knob and reaches the edge of oscillation at max.
-            fb.gain.setTargetAtTime(Math.min(1, feedback) * 0.385, now, 0.02);
+            fb.gain.setTargetAtTime(Math.max(0, Math.min(1, feedback)) * maxFb, now, 0.02);
             const lfoHz = fast ? 1.2 + rate * 7.2 : 0.18 + rate * 2.1;
             const maxDepth = Math.min(delaySec * 0.45, 0.012);
             lfo.frequency.setTargetAtTime(lfoHz, now, 0.02);

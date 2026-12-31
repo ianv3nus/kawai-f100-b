@@ -529,10 +529,12 @@ class Rv4SectionDsp {
       dampR.type = 'lowpass';
       dampL.frequency.value = 3400;
       dampR.frequency.value = 3400;
+      dampL.Q.value = dampR.Q.value = -3; // dB: Butterworth, no resonant peak in loop
       dcL.type = 'highpass';
       dcR.type = 'highpass';
       dcL.frequency.value = 45;
       dcR.frequency.value = 45;
+      dcL.Q.value = dcR.Q.value = -3;
 
       const stops: AudioScheduledSourceNode[] = [];
       const extra: AudioNode[] = [];
@@ -659,8 +661,10 @@ class Rv4SectionDsp {
         sumR.gain.value = 0.5;
         dcBlock.type = 'highpass';
         dcBlock.frequency.value = 45;
+        dcBlock.Q.value = -3; // dB: Butterworth, no resonant peak in loop
         damp.type = 'lowpass';
         damp.frequency.value = 6000;
+        damp.Q.value = -3;
 
         inNode.connect(split);
         split.connect(sumL, 0);
@@ -727,8 +731,10 @@ class Rv4SectionDsp {
         const dcC = ctx.createBiquadFilter();
         dcA.type = dcB.type = dcC.type = 'highpass';
         dcA.frequency.value = dcB.frequency.value = dcC.frequency.value = 45;
+        dcA.Q.value = dcB.Q.value = dcC.Q.value = -3;
         dampA.type = dampB.type = dampC.type = 'lowpass';
         dampA.frequency.value = dampB.frequency.value = dampC.frequency.value = 4600;
+        dampA.Q.value = dampB.Q.value = dampC.Q.value = -3;
         gA.gain.value = 0.68;
         gBL.gain.value = 0.48;
         gBR.gain.value = 0.48;
@@ -818,10 +824,12 @@ class Rv4SectionDsp {
 
         dcBlock.type = 'highpass';
         dcBlock.frequency.value = 45;
+        dcBlock.Q.value = -3;
         dampA.type = dampB.type = dampC.type = 'lowpass';
         dampA.frequency.value = 5200;
         dampB.frequency.value = 3900;
         dampC.frequency.value = 2800;
+        dampA.Q.value = dampB.Q.value = dampC.Q.value = -3;
         tapA.gain.value = 0.55;
         tapB.gain.value = 0.5;
         tapC.gain.value = 0.45;

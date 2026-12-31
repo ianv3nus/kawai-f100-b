@@ -54,8 +54,8 @@ import { AudioPerfMeter } from './AudioPerfMeter';
 
 const FOOTAGES: VcoFootage[] = ['LOW', '64', '32', '16', '8', '4', '2'];
 
-const CHASSIS_NATURAL_W = 1376;
-const CHASSIS_NATURAL_H = 602;
+const CHASSIS_NATURAL_W = 1404;
+const CHASSIS_NATURAL_H = 668;
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const IS_BLACK = [false, true, false, true, false, false, true, false, true, false, true, false];
@@ -127,6 +127,7 @@ function KawaiFader({
   value,
   onChange,
   showTicks = true,
+  showTickNumbers = true,
   heightClass = 'h-[100px]',
 }: {
   label?: string;
@@ -139,6 +140,7 @@ function KawaiFader({
   value: number;
   onChange: (v: number) => void;
   showTicks?: boolean;
+  showTickNumbers?: boolean;
   heightClass?: string;
 }) {
   const capClass =
@@ -157,16 +159,24 @@ function KawaiFader({
       </span>
       <div className="relative flex items-center justify-center px-2">
         {showTicks && (
-          <div className="pointer-events-none absolute inset-y-[7px] left-[2px] right-[-10px] flex flex-col justify-between">
+          <div
+            className={`pointer-events-none absolute inset-y-[7px] left-[2px] flex flex-col justify-between ${
+              showTickNumbers ? 'right-[-10px]' : 'right-[2px]'
+            }`}
+          >
             {[10, 8, 6, 4, 2, 0].map((tick) => (
               <div key={tick} className="flex items-center justify-between w-full">
                 <span className="w-[10px] h-[1.2px] bg-[#E3E8EE]/75" />
-                <span className="flex items-center gap-[3px]">
-                  <span className="w-[10px] h-[1.2px] bg-[#E3E8EE]/75" />
-                  <span className="text-[8px] font-mono text-[#E3E8EE]/90 leading-none w-[12px] text-left">
-                    {tick}
+                {showTickNumbers ? (
+                  <span className="flex items-center gap-[3px]">
+                    <span className="w-[10px] h-[1.2px] bg-[#E3E8EE]/75" />
+                    <span className="text-[8px] font-mono text-[#E3E8EE]/90 leading-none w-[12px] text-left">
+                      {tick}
+                    </span>
                   </span>
-                </span>
+                ) : (
+                  <span className="w-[10px] h-[1.2px] bg-[#E3E8EE]/75" />
+                )}
               </div>
             ))}
           </div>
@@ -362,11 +372,241 @@ function WaveIcon({ kind }: { kind: 'saw' | 'sq' | 'tri' | 'ad' | 'adr' | 'ar' }
   );
 }
 
+interface RouteBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  cx: number;
+  cy: number;
+  trackCy: number;
+  radioTopCy: number;
+  radioMidCy: number;
+}
+
+/**
+ * Exact silkscreen signal-routing overlay for the Synthesizer-100F faceplate.
+ * Measures actual module borders, switch tracks, and fader slots so every white line
+ * and directional arrowhead kisses the real control boundaries at any scale.
+ */
+function PanelRoutingOverlay({
+  containerRef,
+  layoutKey,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  layoutKey: string;
+}) {
+  const [geom, setGeom] = useState<{ w: number; h: number; paths: string[]; dots: [number, number][] } | null>(null);
+
+  useEffect(() => {
+    const measure = () => {
+      const root = containerRef.current;
+      if (!root) return;
+      const cr = root.getBoundingClientRect();
+      const natW = root.offsetWidth;
+      const natH = root.offsetHeight;
+      if (cr.width <= 0 || cr.height <= 0 || natW <= 0 || natH <= 0) return;
+      const sx = cr.width / natW;
+      const sy = cr.height / natH;
+
+      const boxOf = (sel: string, isFader = false): RouteBox | null => {
+        const el = root.querySelector(`[data-route="${sel}"]`) as HTMLElement | null;
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        let left = (r.left - cr.left) / sx;
+        let top = (r.top - cr.top) / sy;
+        let right = (r.right - cr.left) / sx;
+        let bottom = (r.bottom - cr.top) / sy;
+        let cx = (left + right) / 2;
+        const cy = (top + bottom) / 2;
+        let trackCy = cy;
+        let radioTopCy = cy;
+        let radioMidCy = cy;
+
+        if (isFader) {
+          const rng = el.querySelector('input[type="range"]') as HTMLElement | null;
+          if (rng) {
+            const rr = rng.getBoundingClientRect();
+            cx = ((rr.left + rr.right) / 2 - cr.left) / sx;
+            top = (rr.top - cr.top) / sy;
+          }
+        } else {
+          const radios = Array.from(el.querySelectorAll('[role="radio"]')) as HTMLElement[];
+          if (radios.length > 0) {
+            const first = radios[0].getBoundingClientRect();
+            const last = radios[radios.length - 1].getBoundingClientRect();
+            trackCy = (((first.top + last.bottom) / 2) - cr.top) / sy;
+            if (radios.length >= 2) {
+              const r0cy = (first.top + first.bottom) / 2;
+              const r1 = radios[1].getBoundingClientRect();
+              const r1cy = (r1.top + r1.bottom) / 2;
+              radioTopCy = (((r0cy + r1cy) / 2) - cr.top) / sy;
+              radioMidCy = ((r1cy) - cr.top) / sy;
+            }
+          }
+        }
+        return { left, top, right, bottom, cx, cy, trackCy, radioTopCy, radioMidCy };
+      };
+
+      const env1 = boxOf('env1-box');
+      const trig = boxOf('trig-sw');
+      const env2 = boxOf('env2-box');
+      const vco = boxOf('vco-box');
+      const wave = boxOf('vco-wave-sw');
+      const src = boxOf('source-sw');
+      const vcf = boxOf('vcf-box');
+      const vca = boxOf('vca-box');
+      const hpf = boxOf('hpf-box');
+      const lfo = boxOf('lfo-box');
+      const vcoDelay = boxOf('vco-mod-delay', true);
+      const vcoLfo = boxOf('vco-mod-lfo', true);
+      const vcoEnv = boxOf('vco-mod-env', true);
+      const vcoEnvSw = boxOf('vco-env-sw');
+      const vcfModSw = boxOf('vcf-mod-sw');
+      const vcfExp = boxOf('vcf-mod-exp', true);
+      const vcfLfo = boxOf('vcf-mod-lfo', true);
+      const vcfEnv1 = boxOf('vcf-mod-env1', true);
+      const vcaModSw = boxOf('vca-mod-sw');
+      const brandBar = boxOf('brand-bar');
+
+      if (
+        !env1 || !trig || !env2 || !vco || !wave || !src || !vcf || !vca || !hpf ||
+        !lfo || !vcoDelay || !vcoLfo || !vcoEnv || !vcoEnvSw ||
+        !vcfModSw || !vcfExp || !vcfLfo || !vcfEnv1 || !vcaModSw
+      ) {
+        return;
+      }
+
+      const paths: string[] = [];
+      const dots: [number, number][] = [];
+
+      // 1. Trigger switch drives both ENV I (left arrow) and ENV II (right arrow)
+      paths.push(`M ${trig.left - 3} ${trig.trackCy} L ${env1.right + 1.5} ${trig.trackCy}`);
+      paths.push(`M ${trig.right + 3} ${trig.trackCy} L ${env2.left - 1.5} ${trig.trackCy}`);
+
+      // 2. Main audio path: VCO -> SAW/PULSE -> AUDIO IN/NOISE -> VCF -> VCA -> HPF
+      const audioY = src.trackCy;
+      paths.push(`M ${vco.right} ${audioY} L ${wave.left - 2} ${audioY}`); // straight into wave switch
+      paths.push(`M ${wave.right + 2} ${audioY} L ${src.left - 3} ${audioY}`); // arrow into source switch
+      paths.push(`M ${src.right + 3} ${audioY} L ${vcf.left - 1.5} ${audioY}`); // arrow into VCF
+      paths.push(`M ${vcf.right} ${audioY} L ${vca.left - 1.5} ${audioY}`); // arrow into VCA
+      paths.push(`M ${vca.right} ${audioY} L ${hpf.left - 1.5} ${audioY}`); // arrow into HPF
+
+      // 3. VCO wave tap (between SAW/PULSE and AUDIO IN/NOISE) -> down -> right -> EXP.P CV switch
+      const tapX = (wave.right + src.left) / 2;
+      const tapEntryY = vcfModSw.radioTopCy;
+      dots.push([tapX, audioY]);
+      paths.push(`M ${tapX} ${audioY} L ${tapX} ${tapEntryY} L ${vcfModSw.left - 3} ${tapEntryY}`);
+
+      // 4. VCO mod sliders collector -> UP arrow into bottom of VCO box
+      const vcoColY = vco.bottom + Math.min(28, (Math.min(vcoDelay.top, vcoLfo.top, vcoEnv.top) - vco.bottom) * 0.48);
+      paths.push(`M ${vcoDelay.cx} ${vcoDelay.top - 2} L ${vcoDelay.cx} ${vcoColY} L ${vcoEnv.cx} ${vcoColY} L ${vcoEnv.cx} ${vcoEnv.top - 2}`);
+      paths.push(`M ${vcoLfo.cx} ${vcoLfo.top - 2} L ${vcoLfo.cx} ${vcoColY}`);
+      paths.push(`M ${vcoLfo.cx} ${vcoColY} L ${vcoLfo.cx} ${vco.bottom + 1.5}`);
+
+      // 5. VCF mod sliders collector -> UP arrow into bottom of VCF box
+      const vcfColY = vcf.bottom + Math.min(28, (Math.min(vcfExp.top, vcfLfo.top, vcfEnv1.top) - vcf.bottom) * 0.48);
+      paths.push(`M ${vcfExp.cx} ${vcfExp.top - 2} L ${vcfExp.cx} ${vcfColY} L ${vcfEnv1.cx} ${vcfColY} L ${vcfEnv1.cx} ${vcfEnv1.top - 2}`);
+      paths.push(`M ${vcfLfo.cx} ${vcfLfo.top - 2} L ${vcfLfo.cx} ${vcfColY}`);
+      paths.push(`M ${vcfLfo.cx} ${vcfColY} L ${vcfLfo.cx} ${vcf.bottom + 1.5}`);
+
+      // 6. VCA mod switch (KYBD / ENV II) -> UP arrow into bottom of VCA box
+      paths.push(`M ${vcaModSw.cx} ${vcaModSw.top - 3} L ${vcaModSw.cx} ${vca.bottom + 1.5}`);
+
+      // Compute clean non-overlapping bottom horizontal lanes above the blue branding stripe
+      const maxModBottom = Math.max(
+        vcoDelay.bottom,
+        vcoLfo.bottom,
+        vcoEnv.bottom,
+        vcoEnvSw.bottom,
+        vcfModSw.bottom,
+        vcfExp.bottom,
+        vcfLfo.bottom
+      );
+      const barLimit = brandBar ? brandBar.top - 7 : natH - 46;
+      const lfoBusY = Math.min(barLimit, maxModBottom + 20);
+      const envRetY = Math.min(lfoBusY - 9, Math.max(vcoEnv.bottom, vcoEnvSw.bottom) + 8);
+      const expRetY = Math.min(lfoBusY - 9, Math.max(vcfExp.bottom, vcfModSw.bottom) + 8);
+
+      // 7. VCO ENV selector switch (ENV I / ENV II) -> down -> left -> UP arrow into ENV slider
+      paths.push(`M ${vcoEnvSw.cx} ${vcoEnvSw.bottom + 2} L ${vcoEnvSw.cx} ${envRetY} L ${vcoEnv.cx} ${envRetY} L ${vcoEnv.cx} ${vcoEnv.bottom + 2.5}`);
+
+      // 8. VCF EXP.P CV switch -> down -> right -> UP arrow into EXP./VCO slider
+      paths.push(`M ${vcfModSw.cx} ${vcfModSw.bottom + 2} L ${vcfModSw.cx} ${expRetY} L ${vcfExp.cx} ${expRetY} L ${vcfExp.cx} ${vcfExp.bottom + 2.5}`);
+
+      // 9. LFO bottom horizontal modulation bus -> UP arrows into DELAY VIB., VCO LFO, and VCF LFO
+      const lfoOutY = lfo.trackCy;
+      const lfoDropX = lfo.right + Math.max(7, (vcoDelay.cx - lfo.right) * 0.34);
+      paths.push(`M ${lfo.right} ${lfoOutY} L ${lfoDropX} ${lfoOutY} L ${lfoDropX} ${lfoBusY} L ${vcfLfo.cx} ${lfoBusY}`);
+      dots.push([vcoDelay.cx, lfoBusY], [vcoLfo.cx, lfoBusY]);
+      paths.push(`M ${vcoDelay.cx} ${lfoBusY} L ${vcoDelay.cx} ${vcoDelay.bottom + 2.5}`);
+      paths.push(`M ${vcoLfo.cx} ${lfoBusY} L ${vcoLfo.cx} ${vcoLfo.bottom + 2.5}`);
+      paths.push(`M ${vcfLfo.cx} ${lfoBusY} L ${vcfLfo.cx} ${vcfLfo.bottom + 2.5}`);
+
+      setGeom({ w: natW, h: natH, paths, dots });
+    };
+
+    const raf = requestAnimationFrame(measure);
+    window.addEventListener('resize', measure);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro && containerRef.current) ro.observe(containerRef.current);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measure);
+      ro?.disconnect();
+    };
+  }, [containerRef, layoutKey]);
+
+  if (!geom) return null;
+
+  // Arrowhead placed only on segments that terminate at a destination control/module
+  const ARROW_INDICES = new Set([0, 1, 3, 4, 5, 6, 7, 10, 13, 14, 15, 16, 18, 19, 20]);
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox={`0 0 ${geom.w} ${geom.h}`}
+      className="pointer-events-none absolute inset-0 w-full h-full z-[1]"
+      fill="none"
+    >
+      <defs>
+        <marker
+          id="k100f-arrow"
+          viewBox="0 0 10 10"
+          refX="8.5"
+          refY="5"
+          markerWidth="5.8"
+          markerHeight="5.8"
+          orient="auto"
+        >
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#F0F4F8" />
+        </marker>
+      </defs>
+      {geom.paths.map((d, i) => (
+        <path
+          key={i}
+          d={d}
+          stroke="#E8ECF2"
+          strokeOpacity={0.92}
+          strokeWidth={1.55}
+          strokeLinejoin="miter"
+          strokeLinecap="square"
+          markerEnd={ARROW_INDICES.has(i) ? 'url(#k100f-arrow)' : undefined}
+        />
+      ))}
+      {geom.dots.map(([x, y], i) => (
+        <circle key={i} cx={x} cy={y} r={2.3} fill="#F0F4F8" />
+      ))}
+    </svg>
+  );
+}
+
 export function SynthView() {
   const engineRef = useRef<Kawai100FEngine | null>(null);
   const midiManagerRef = useRef<WebMidiManager | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const faceplateRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
   // Zero-stale-closure refs for ultra-low-latency source-tagged keyboard, pointer, and MIDI handlers
@@ -1095,7 +1335,9 @@ export function SynthView() {
   const fmtHz = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)}k` : `${Math.round(hz)}`);
   const assignedCount = Object.keys(midiMap).length;
 
-  const gridCols = 'grid-cols-[198px_60px_198px_206px_118px_236px_116px_116px]';
+  // Exact measured Kawai Synthesizer-100F grid (1260px silkscreen span, derived from orthographic front photo)
+  const topGridCols = 'grid-cols-[188px_58px_192px_11px_202px_162px_238px_29px_83px_14px_83px]';
+  const botGridCols = 'grid-cols-[87px_11px_148px_25px_167px_11px_202px_162px_238px_29px_83px_14px_83px]';
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-1 overflow-hidden">
@@ -1127,21 +1369,31 @@ export function SynthView() {
 
             {/* Center Metal Body + 37-Key Keyboard */}
             <div className="flex-1 flex flex-col min-w-0">
-              {/* UPPER CONTROL FACEPLATE */}
-              <div className="kawai-faceplate relative px-5 pt-2.5 pb-3 flex flex-col justify-between h-[418px] shrink-0">
-                <div className="h-[6px] bg-[#46B2E8] w-full rounded-[1px] shadow-[0_1px_2px_rgba(0,0,0,0.65)]" />
+              {/* UPPER CONTROL FACEPLATE (measured ratio 1352×480 ≈ 2.81:1, real = 2.78:1) */}
+              <div
+                ref={faceplateRef}
+                className="kawai-faceplate relative px-[46px] pt-[16px] pb-[12px] flex flex-col h-[480px] shrink-0"
+              >
+                <PanelRoutingOverlay
+                  containerRef={faceplateRef}
+                  layoutKey={`${scale.toFixed(3)}-${midiLearnMode}-${params.source}-${params.vcfModSource}`}
+                />
+                <div className="relative z-10 h-[7px] bg-[#46B2E8] w-full rounded-[1px] shadow-[0_1px_2px_rgba(0,0,0,0.65)] shrink-0" />
 
-                <span className="absolute left-2 top-[52%] -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#15181C] border border-[#4E555E] shadow-inner" />
-                <span className="absolute right-2 top-[52%] -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#15181C] border border-[#4E555E] shadow-inner" />
+                <span className="absolute left-[18px] top-[48%] -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#15181C] border border-[#4E555E] shadow-inner z-10" />
+                <span className="absolute right-[18px] top-[48%] -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#15181C] border border-[#4E555E] shadow-inner z-10" />
 
-                {/* === TOP ROW (EXACT 8-COLUMN GRID) === */}
-                <div className={`grid ${gridCols} gap-x-[4px] items-stretch flex-1 pt-2`}>
-                  {/* COL 1: ENV I */}
-                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 pt-1 pb-1.5 flex flex-col justify-between">
+                {/* === TOP ROW (EXACT MEASURED 1260px SILKSCREEN GRID) === */}
+                <div className={`relative z-10 grid ${topGridCols} items-stretch h-[176px] mt-[16px] shrink-0`}>
+                  {/* COL 1: ENV I (188px) */}
+                  <div
+                    data-route="env1-box"
+                    className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-2 pt-1.5 pb-1.5 flex flex-col justify-between"
+                  >
                     <div className="text-center font-sans text-[11px] font-bold tracking-[0.08em] text-[#FFFFFF] leading-none">
                       ENV I
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-0.5 pr-1">
                       {learnSlot(
                         'env1Mode',
                         <SlideSwitch<EnvContourMode>
@@ -1189,9 +1441,7 @@ export function SynthView() {
 
                   {/* COL 2: KYBD / LFO TRIG */}
                   <div className="flex flex-col items-center justify-center relative">
-                    <div className="absolute left-0 w-[9px] top-[52%] h-[1.4px] bg-[#E8ECF2]/75" />
-                    <div className="absolute right-0 w-[9px] top-[52%] h-[1.4px] bg-[#E8ECF2]/75" />
-                    <div className="relative z-10 px-1 py-1">
+                    <div data-route="trig-sw" className="relative z-10 px-0.5 py-1">
                       {learnSlot(
                         'envTrigger',
                         <SlideSwitch<EnvTriggerMode>
@@ -1209,12 +1459,15 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* COL 3: ENV II */}
-                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 pt-1 pb-1.5 flex flex-col justify-between">
+                  {/* COL 3: ENV II (192px) */}
+                  <div
+                    data-route="env2-box"
+                    className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-2 pt-1.5 pb-1.5 flex flex-col justify-between"
+                  >
                     <div className="text-center font-sans text-[11px] font-bold tracking-[0.08em] text-[#FFFFFF] leading-none">
                       ENV II
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-0.5 pr-1">
                       {learnSlot(
                         'env2Mode',
                         <SlideSwitch<EnvContourMode>
@@ -1260,8 +1513,14 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* COL 4: VCO */}
-                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3.5 pt-1 pb-1.5 flex flex-col justify-between">
+                  {/* GAP: ENV II -> VCO (11px) */}
+                  <div aria-hidden="true" />
+
+                  {/* COL 4: VCO (202px) */}
+                  <div
+                    data-route="vco-box"
+                    className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 pt-1.5 pb-1.5 flex flex-col justify-between"
+                  >
                     <div className="text-center font-sans text-[11px] font-bold tracking-[0.08em] text-[#FFFFFF] leading-none">
                       VCO
                     </div>
@@ -1289,23 +1548,23 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* COL 5: WAVEFORM + EXCLUSIVE SOURCE */}
-                  <div className="flex items-center justify-center gap-1.5 px-1 relative">
-                    <div className="h-[1.4px] w-2 bg-[#E8ECF2]/80" />
-                    {learnSlot(
-                      'vcoWave',
-                      <SlideSwitch<VcoWave>
-                        ariaLabel="Forma de onda VCO"
-                        value={params.vcoWave}
-                        onChange={(v) => updateParam('vcoWave', v)}
-                        options={[
-                          { id: 'saw', label: <WaveIcon kind="saw" />, title: 'Diente de sierra' },
-                          { id: 'square', label: <WaveIcon kind="sq" />, title: 'Cuadrada' },
-                        ]}
-                      />
-                    )}
-                    <div className="h-[1.4px] w-2 bg-[#E8ECF2]/80" />
-                    <div className="flex flex-col items-center gap-1">
+                  {/* COL 5: WAVEFORM + EXCLUSIVE SOURCE (162px) */}
+                  <div className="flex items-center justify-around px-2 relative">
+                    <div data-route="vco-wave-sw" className="relative z-10">
+                      {learnSlot(
+                        'vcoWave',
+                        <SlideSwitch<VcoWave>
+                          ariaLabel="Forma de onda VCO"
+                          value={params.vcoWave}
+                          onChange={(v) => updateParam('vcoWave', v)}
+                          options={[
+                            { id: 'saw', label: <WaveIcon kind="saw" />, title: 'Diente de sierra' },
+                            { id: 'square', label: <WaveIcon kind="sq" />, title: 'Cuadrada' },
+                          ]}
+                        />
+                      )}
+                    </div>
+                    <div data-route="source-sw" className="relative z-10 flex flex-col items-center">
                       {learnSlot(
                         'source',
                         <SlideSwitch<SoundSourceMode>
@@ -1326,21 +1585,20 @@ export function SynthView() {
                           type="button"
                           onClick={handleMicToggle}
                           title={micActive ? 'Micrófono activo' : 'Activar micrófono'}
-                          className="inline-flex items-center gap-0.5 text-[7.5px] font-mono text-[#46B2E8] hover:underline cursor-pointer"
+                          className="absolute top-full left-1/2 -translate-x-1/2 mt-1 inline-flex items-center gap-0.5 text-[7.5px] font-mono text-[#46B2E8] hover:underline cursor-pointer whitespace-nowrap"
                         >
                           <Mic className="w-2.5 h-2.5" />
                           {micActive ? 'MIC' : 'USAR'}
                         </button>
                       )}
                     </div>
-                    <div className="flex items-center">
-                      <span className="h-[1.5px] w-2 bg-[#E8ECF2]" />
-                      <span className="border-y-[4px] border-y-transparent border-l-[6px] border-l-[#E8ECF2]" />
-                    </div>
                   </div>
 
-                  {/* COL 6: VCF */}
-                  <div className="border-[1.6px] border-[#F0F4F8] rounded-[6px] px-4 pt-1 pb-1.5 flex flex-col justify-between bg-white/[0.025]">
+                  {/* COL 6: VCF (238px) */}
+                  <div
+                    data-route="vcf-box"
+                    className="border-[1.6px] border-[#F0F4F8] rounded-[6px] px-4 pt-1.5 pb-1.5 flex flex-col justify-between bg-white/[0.025]"
+                  >
                     <div className="text-center font-sans text-[11px] font-bold tracking-[0.08em] text-[#FFFFFF] leading-none">
                       VCF
                     </div>
@@ -1379,12 +1637,14 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* COL 7: VCA */}
-                  <div className="relative border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 pt-1 pb-1.5 flex flex-col justify-between ml-2">
-                    <span className="absolute -left-[12px] top-1/2 -translate-y-1/2 flex items-center">
-                      <span className="h-[1.5px] w-[7px] bg-[#E8ECF2]" />
-                      <span className="border-y-[4px] border-y-transparent border-l-[5px] border-l-[#E8ECF2]" />
-                    </span>
+                  {/* GAP: VCF -> VCA (29px) */}
+                  <div aria-hidden="true" />
+
+                  {/* COL 7: VCA (83px) */}
+                  <div
+                    data-route="vca-box"
+                    className="relative border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] pl-1 pr-3 pt-1.5 pb-1.5 flex flex-col justify-between"
+                  >
                     <div className="text-center font-sans text-[11px] font-bold tracking-[0.08em] text-[#FFFFFF] leading-none">
                       VCA
                     </div>
@@ -1405,12 +1665,14 @@ export function SynthView() {
                     <div className="h-[10px]" />
                   </div>
 
-                  {/* COL 8: HPF */}
-                  <div className="relative border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 pt-1 pb-1.5 flex flex-col justify-between ml-2">
-                    <span className="absolute -left-[12px] top-1/2 -translate-y-1/2 flex items-center">
-                      <span className="h-[1.5px] w-[7px] bg-[#E8ECF2]" />
-                      <span className="border-y-[4px] border-y-transparent border-l-[5px] border-l-[#E8ECF2]" />
-                    </span>
+                  {/* GAP: VCA -> HPF (14px) */}
+                  <div aria-hidden="true" />
+
+                  {/* COL 8: HPF (83px) */}
+                  <div
+                    data-route="hpf-box"
+                    className="relative border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] pl-1 pr-3 pt-1.5 pb-1.5 flex flex-col justify-between"
+                  >
                     <div className="text-center font-sans text-[11px] font-bold tracking-[0.08em] text-[#FFFFFF] leading-none">
                       HPF
                     </div>
@@ -1434,10 +1696,10 @@ export function SynthView() {
                   </div>
                 </div>
 
-                {/* === BOTTOM ROW (EXACT COLUMN ALIGNMENT) === */}
-                <div className="grid grid-cols-[108px_150px_198px_324px_236px_116px_116px] gap-x-[4px] items-stretch flex-1 pt-2.5">
-                  {/* VOLUME — RED CAP */}
-                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-2 pt-2 pb-1.5 flex flex-col justify-center items-center">
+                {/* === BOTTOM ROW (EXACT MEASURED 1260px SILKSCREEN ALIGNMENT) === */}
+                <div className={`relative z-10 grid ${botGridCols} items-stretch h-[176px] mt-[15px] shrink-0`}>
+                  {/* VOLUME — RED CAP (87px, left-aligned with ENV I) */}
+                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] pl-1 pr-3 pt-2 pb-1.5 flex flex-col justify-center items-center">
                     {learnSlot(
                       'masterVolume',
                       <KawaiFader
@@ -1452,8 +1714,11 @@ export function SynthView() {
                     )}
                   </div>
 
-                  {/* PORTAMENTO */}
-                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 pt-2 pb-1.5 flex flex-col justify-between ml-1.5">
+                  {/* GAP: VOL -> PORTA (11px) */}
+                  <div aria-hidden="true" />
+
+                  {/* PORTAMENTO (148px, right edge === ENV II left edge) */}
+                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-2.5 pt-2 pb-1.5 flex flex-col justify-between">
                     <div className="flex items-center justify-around gap-1">
                       {learnSlot(
                         'portamentoMode',
@@ -1487,8 +1752,17 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* LFO */}
-                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3.5 pt-2 pb-1.5 flex flex-col justify-between ml-1.5">
+                  {/* GAP: PORTA -> LFO (25px) */}
+                  <div aria-hidden="true" />
+
+                  {/* LFO (167px, right edge === ENV II right edge) */}
+                  <div
+                    data-route="lfo-box"
+                    className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 pt-1.5 pb-1.5 flex flex-col justify-between"
+                  >
+                    <div className="text-center font-sans text-[11px] font-bold tracking-[0.08em] text-[#FFFFFF] leading-none">
+                      LFO
+                    </div>
                     <div className="flex items-center justify-around gap-2">
                       {learnSlot(
                         'lfoRateHz',
@@ -1496,7 +1770,9 @@ export function SynthView() {
                           topLabel="50Hz"
                           bottomLabel="0.03Hz"
                           cap="grey"
-                          showTicks={false}
+                          showTicks={true}
+                          showTickNumbers={false}
+                          heightClass="h-[96px]"
                           min={0}
                           max={1}
                           step={0.005}
@@ -1523,14 +1799,12 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* VCO MODULATION */}
-                  <div className="px-4 pt-0 pb-1.5 flex flex-col justify-between">
-                    <div className="flex items-center justify-center mb-1">
-                      <span className="h-[1.2px] w-16 bg-[#E8ECF2]/70" />
-                      <span className="border-x-[4px] border-x-transparent border-b-[6px] border-b-[#E8ECF2] mx-1" />
-                      <span className="h-[1.2px] w-16 bg-[#E8ECF2]/70" />
-                    </div>
-                    <div className="flex items-center justify-around gap-2">
+                  {/* GAP: LFO -> VCO MOD (11px, exact match to ENV II -> VCO) */}
+                  <div aria-hidden="true" />
+
+                  {/* VCO MOD SLIDERS (202px, directly centered beneath VCO box) */}
+                  <div className="flex items-end justify-between pr-2 pb-1">
+                    <div data-route="vco-mod-delay">
                       {learnSlot(
                         'vcoDelayVib',
                         <KawaiFader
@@ -1543,6 +1817,8 @@ export function SynthView() {
                           onChange={(v) => updateParam('vcoDelayVib', v)}
                         />
                       )}
+                    </div>
+                    <div data-route="vco-mod-lfo">
                       {learnSlot(
                         'vcoLfo',
                         <KawaiFader
@@ -1555,6 +1831,8 @@ export function SynthView() {
                           onChange={(v) => updateParam('vcoLfo', v)}
                         />
                       )}
+                    </div>
+                    <div data-route="vco-mod-env">
                       {learnSlot(
                         'vcoEnv',
                         <KawaiFader
@@ -1567,6 +1845,12 @@ export function SynthView() {
                           onChange={(v) => updateParam('vcoEnv', v)}
                         />
                       )}
+                    </div>
+                  </div>
+
+                  {/* INTER-SECTION SWITCHES (162px, directly beneath WAVE + AUDIO IN/NOISE) */}
+                  <div className="flex items-center justify-between px-3 pb-1">
+                    <div data-route="vco-env-sw">
                       {learnSlot(
                         'vcoEnvSource',
                         <SlideSwitch<VcoEnvSource>
@@ -1582,16 +1866,7 @@ export function SynthView() {
                         />
                       )}
                     </div>
-                  </div>
-
-                  {/* VCF MODULATION */}
-                  <div className="px-2 pt-0 pb-1.5 flex flex-col justify-between">
-                    <div className="flex items-center justify-center mb-1">
-                      <span className="h-[1.2px] w-12 bg-[#E8ECF2]/70" />
-                      <span className="border-x-[4px] border-x-transparent border-b-[6px] border-b-[#E8ECF2] mx-1" />
-                      <span className="h-[1.2px] w-12 bg-[#E8ECF2]/70" />
-                    </div>
-                    <div className="flex items-center justify-around gap-1">
+                    <div data-route="vcf-mod-sw">
                       {learnSlot(
                         'vcfModSource',
                         <SlideSwitch<VcfModSource>
@@ -1606,6 +1881,12 @@ export function SynthView() {
                           ]}
                         />
                       )}
+                    </div>
+                  </div>
+
+                  {/* VCF MOD SLIDERS (238px, directly centered beneath VCF box) */}
+                  <div className="flex items-end justify-around px-2 pb-1">
+                    <div data-route="vcf-mod-exp">
                       {learnSlot(
                         'vcfExp',
                         <KawaiFader
@@ -1618,6 +1899,8 @@ export function SynthView() {
                           onChange={(v) => updateParam('vcfExp', v)}
                         />
                       )}
+                    </div>
+                    <div data-route="vcf-mod-lfo">
                       {learnSlot(
                         'vcfLfo',
                         <KawaiFader
@@ -1630,6 +1913,8 @@ export function SynthView() {
                           onChange={(v) => updateParam('vcfLfo', v)}
                         />
                       )}
+                    </div>
+                    <div data-route="vcf-mod-env1">
                       {learnSlot(
                         'vcfEnvI',
                         <KawaiFader
@@ -1645,11 +1930,12 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* VCA MODULATION */}
-                  <div className="flex flex-col items-center justify-center ml-2">
-                    <span className="h-[22px] w-[1.4px] bg-[#E8ECF2]/70 mb-0" />
-                    <span className="border-x-[4px] border-x-transparent border-b-[6px] border-b-[#E8ECF2] mb-2 -mt-[28px]" />
-                    <div className="pt-6">
+                  {/* GAP: VCF MOD -> VCA MOD (29px) */}
+                  <div aria-hidden="true" />
+
+                  {/* VCA MODULATION (83px, exact center under VCA box) */}
+                  <div className="flex flex-col items-center justify-center pt-5">
+                    <div data-route="vca-mod-sw">
                       {learnSlot(
                         'vcaModSource',
                         <SlideSwitch<VcaModSource>
@@ -1667,8 +1953,11 @@ export function SynthView() {
                     </div>
                   </div>
 
-                  {/* POWER BLOCK */}
-                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-3 py-3 flex flex-col items-center justify-between ml-2">
+                  {/* GAP: VCA MOD -> POWER (14px) */}
+                  <div aria-hidden="true" />
+
+                  {/* POWER BLOCK (83px, exact alignment under HPF box) */}
+                  <div className="border-[1.6px] border-[#E8ECF2]/90 rounded-[6px] px-2 py-3 flex flex-col items-center justify-between">
                     <span
                       className={`w-4 h-4 rounded-full transition-shadow ${audioOn ? 'kawai-jewel-on' : 'kawai-jewel-off'}`}
                       aria-label={audioOn ? 'Encendido' : 'Apagado'}
@@ -1692,17 +1981,17 @@ export function SynthView() {
                 </div>
 
                 {/* === SIGNATURE BOTTOM BRANDING BAR === */}
-                <div className="flex items-center gap-4 pt-2">
+                <div data-route="brand-bar" className="relative z-10 flex items-center gap-4 mt-auto pt-2 shrink-0">
                   <div className="border-[1.8px] border-[#F0F4F8] px-3 py-0.5 rounded-[1px] shrink-0">
                     <span className="font-serif text-[20px] font-bold tracking-[0.12em] text-[#F8FAFC] leading-none block">
                       HAWAI
                     </span>
                   </div>
-                  <div className="h-[6px] bg-[#46B2E8] flex-1 rounded-[1px]" />
-                  <div className="font-display italic font-semibold text-[23px] tracking-tight text-[#46B2E8] leading-none whitespace-nowrap shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
+                  <div className="h-[8px] bg-[#46B2E8] flex-1 rounded-[1px]" />
+                  <div className="font-display italic font-semibold text-[24px] tracking-tight text-[#46B2E8] leading-none whitespace-nowrap shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
                     Synthesizer-100F
                   </div>
-                  <div className="h-[6px] bg-[#46B2E8] w-14 rounded-[1px] shrink-0" />
+                  <div className="h-[8px] bg-[#46B2E8] w-16 rounded-[1px] shrink-0" />
                 </div>
               </div>
 
