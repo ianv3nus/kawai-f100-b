@@ -147,6 +147,8 @@ class PedalSlotDsp {
   private readonly fxOut: GainNode;
   private readonly dryGain: GainNode;
   private readonly wetGain: GainNode;
+  // Asymmetric clipping curves leave a DC offset (audible as thumps and lost headroom).
+  private readonly dcBlock: BiquadFilterNode;
   private readonly ctx: AudioContext;
   private effect: BuiltEffect | null = null;
   private currentId: TeiscoPedalId = 'none';
@@ -161,6 +163,11 @@ class PedalSlotDsp {
     this.fxOut = ctx.createGain();
     this.dryGain = ctx.createGain();
     this.wetGain = ctx.createGain();
+    this.dcBlock = ctx.createBiquadFilter();
+    this.dcBlock.type = 'highpass';
+    this.dcBlock.frequency.value = 10;
+    this.dcBlock.Q.value = -3; // dB: Butterworth, flat above the corner
+    this.dcBlock.connect(this.wetGain);
 
     this.dryGain.gain.value = 1;
     this.wetGain.gain.value = 0;
@@ -186,7 +193,7 @@ class PedalSlotDsp {
     if (connect) {
       if (!this.isConnected) {
         this.input.connect(this.fxIn);
-        this.fxOut.connect(this.wetGain);
+        this.fxOut.connect(this.dcBlock);
         this.isConnected = true;
       }
       return;
@@ -196,7 +203,7 @@ class PedalSlotDsp {
         this.disconnectTimer = null;
         try {
           this.input.disconnect(this.fxIn);
-          this.fxOut.disconnect(this.wetGain);
+          this.fxOut.disconnect(this.dcBlock);
         } catch {
           // ignore
         }
@@ -237,7 +244,7 @@ class PedalSlotDsp {
     if (this.isConnected) {
       try {
         this.input.disconnect(this.fxIn);
-        this.fxOut.disconnect(this.wetGain);
+        this.fxOut.disconnect(this.dcBlock);
       } catch {
         // ignore
       }
@@ -260,6 +267,7 @@ class PedalSlotDsp {
     this.fxIn.disconnect();
     this.fxOut.disconnect();
     this.dryGain.disconnect();
+    this.dcBlock.disconnect();
     this.wetGain.disconnect();
   }
 
@@ -969,8 +977,9 @@ class PedalSlotDsp {
             const delaySec = 0.04 + time * 0.56; // 40ms to 600ms
             delay.delayTime.setTargetAtTime(delaySec, now, 0.038);
             wet.gain.setTargetAtTime(level * 0.88, now, 0.02);
-            // Safe ceiling allows musical long repeats / edge of self-oscillation without runaway clipping
-            fb.gain.setTargetAtTime(Math.min(0.86, feedback * 0.86), now, 0.02);
+            // The saturator and body EQ inside the loop add about 2.7x gain, so scale for it:
+            // loop gain is ~0.5 at the default knob and reaches the edge of oscillation at max.
+            fb.gain.setTargetAtTime(Math.min(1, feedback) * 0.385, now, 0.02);
             const lfoHz = fast ? 1.2 + rate * 7.2 : 0.18 + rate * 2.1;
             const maxDepth = Math.min(delaySec * 0.45, 0.012);
             lfo.frequency.setTargetAtTime(lfoHz, now, 0.02);
