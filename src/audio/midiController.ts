@@ -1,12 +1,12 @@
 // Web MIDI + persistent CC MIDI Learn manager for every Kawai Synthesizer-100F parameter.
 
-import type { KawaiSynthParams } from './kawaiParams';
+import { SCHEMATIC_SPECS, jisATaper, type KawaiSynthParams } from './kawaiParams';
 
 export interface MidiParamDescriptor {
   key: keyof KawaiSynthParams;
   label: string;
   section: string;
-  kind: 'continuous' | 'log' | 'discrete';
+  kind: 'continuous' | 'log' | 'jisA' | 'discrete';
   min?: number;
   max?: number;
   options?: string[];
@@ -15,14 +15,42 @@ export interface MidiParamDescriptor {
 export const MIDI_CONTROLLABLE_PARAMS: MidiParamDescriptor[] = [
   // ENV I
   { key: 'env1Mode', label: 'Forma ENV I', section: 'ENV I', kind: 'discrete', options: ['ad', 'adr', 'ar'] },
-  { key: 'env1Attack', label: 'Attack ENV I', section: 'ENV I', kind: 'continuous', min: 0.005, max: 1.4 },
-  { key: 'env1Decay', label: 'Decay ENV I', section: 'ENV I', kind: 'continuous', min: 0.02, max: 2.2 },
+  {
+    key: 'env1Attack',
+    label: 'Attack ENV I',
+    section: 'ENV I',
+    kind: 'jisA',
+    min: SCHEMATIC_SPECS.envAttackMinSec,
+    max: SCHEMATIC_SPECS.envAttackMaxSec,
+  },
+  {
+    key: 'env1Decay',
+    label: 'Decay ENV I',
+    section: 'ENV I',
+    kind: 'jisA',
+    min: SCHEMATIC_SPECS.envDecayMinSec,
+    max: SCHEMATIC_SPECS.envDecayMaxSec,
+  },
   { key: 'envTrigger', label: 'Trigger KYBD / LFO', section: 'ENV', kind: 'discrete', options: ['KYBD', 'LFO'] },
 
   // ENV II
   { key: 'env2Mode', label: 'Forma ENV II', section: 'ENV II', kind: 'discrete', options: ['ad', 'adr', 'ar'] },
-  { key: 'env2Attack', label: 'Attack ENV II', section: 'ENV II', kind: 'continuous', min: 0.005, max: 1.4 },
-  { key: 'env2Decay', label: 'Decay ENV II', section: 'ENV II', kind: 'continuous', min: 0.02, max: 2.2 },
+  {
+    key: 'env2Attack',
+    label: 'Attack ENV II',
+    section: 'ENV II',
+    kind: 'jisA',
+    min: SCHEMATIC_SPECS.envAttackMinSec,
+    max: SCHEMATIC_SPECS.envAttackMaxSec,
+  },
+  {
+    key: 'env2Decay',
+    label: 'Decay ENV II',
+    section: 'ENV II',
+    kind: 'jisA',
+    min: SCHEMATIC_SPECS.envDecayMinSec,
+    max: SCHEMATIC_SPECS.envDecayMaxSec,
+  },
 
   // VCO
   { key: 'footage', label: 'VCO Range (octava)', section: 'VCO', kind: 'discrete', options: ['LOW', '64', '32', '16', '8', '4', '2'] },
@@ -106,6 +134,9 @@ export function mapCcToParamValue(desc: MidiParamDescriptor, ccValue: number): K
   }
   const min = desc.min ?? 0;
   const max = desc.max ?? 1;
+  if (desc.kind === 'jisA') {
+    return (min + (max - min) * jisATaper(norm)) as KawaiSynthParams[keyof KawaiSynthParams];
+  }
   if (desc.kind === 'log') {
     const safeMin = Math.max(0.001, min);
     return (safeMin * Math.pow(max / safeMin, norm)) as KawaiSynthParams[keyof KawaiSynthParams];

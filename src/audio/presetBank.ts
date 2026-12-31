@@ -1,6 +1,8 @@
 import {
   DEFAULT_SYNTH_PARAMS,
   FACTORY_PRESETS,
+  normToAttack,
+  normToDecay,
   type KawaiSynthParams,
   type SynthPreset,
 } from './kawaiParams';
@@ -21,9 +23,9 @@ export const LEGACY_USER_PATCH_KEY = 'kawai100f_user_patch_v2';
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Convert physical Kawai 100F fader markings (0..10) to engine units. */
-const faderAttack = (v: number) => round3(0.005 + (v / 10) * 1.395);
-const faderDecay = (v: number) => round3(0.02 + (v / 10) * 2.18);
+/** Convert physical Kawai 100F fader markings (0..10) to engine units using schematic tapers. */
+const faderAttack = (v: number) => round3(normToAttack(v / 10));
+const faderDecay = (v: number) => round3(normToDecay(v / 10));
 const faderCutoff = (v: number) => Math.round(16 * Math.pow(20000 / 16, v / 10));
 const faderHpf = (v: number) => Math.round(10 * Math.pow(16000 / 10, v / 10));
 const faderLfo = (v: number) => round3(0.03 * Math.pow(50 / 0.03, v / 10));

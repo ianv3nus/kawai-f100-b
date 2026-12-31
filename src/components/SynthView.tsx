@@ -18,6 +18,18 @@ import {
   type VcoWave,
 } from '../audio/kawai100fEngine';
 import {
+  attackToNorm,
+  decayToNorm,
+  hpfHzToRcNorm,
+  hpfRcHz,
+  hpfResistanceOhm,
+  lfoWiperVoltage,
+  normToAttack,
+  normToDecay,
+  portamentoTauSec,
+  vcaGainLoaded,
+} from '../audio/kawaiParams';
+import {
   FACTORY_BANK_PRESETS,
   MANUAL_REGISTRATION_PRESETS,
   createUserPreset,
@@ -129,6 +141,7 @@ function KawaiFader({
   showTicks = true,
   showTickNumbers = true,
   heightClass = 'h-[100px]',
+  title,
 }: {
   label?: string;
   topLabel?: string;
@@ -142,6 +155,7 @@ function KawaiFader({
   showTicks?: boolean;
   showTickNumbers?: boolean;
   heightClass?: string;
+  title?: string;
 }) {
   const capClass =
     cap === 'red'
@@ -153,7 +167,7 @@ function KawaiFader({
       : 'kawai-fader-grey';
 
   return (
-    <div className="flex flex-col items-center select-none shrink-0">
+    <div className="flex flex-col items-center select-none shrink-0" title={title}>
       <span className="font-mono text-[9.5px] leading-none text-[#E6EBF1] h-[12px] tracking-tight whitespace-nowrap">
         {topLabel ?? ''}
       </span>
@@ -1326,13 +1340,14 @@ export function SynthView() {
 
   const cutoffToNorm = (hz: number) => (Math.log10(Math.max(16, hz)) - Math.log10(16)) / (Math.log10(20000) - Math.log10(16));
   const normToCutoff = (t: number) => 16 * Math.pow(20000 / 16, Math.max(0, Math.min(1, t)));
-  const hpfToNorm = (hz: number) => (Math.log10(Math.max(10, hz)) - 1) / (Math.log10(16000) - 1);
-  const normToHpf = (t: number) => 10 * Math.pow(16000 / 10, Math.max(0, Math.min(1, t)));
+  const hpfToNorm = (hz: number) => hpfHzToRcNorm(hz);
+  const normToHpf = (t: number) => hpfRcHz(t);
   const lfoToNorm = (hz: number) => (Math.log10(Math.max(0.03, hz)) - Math.log10(0.03)) / (Math.log10(50) - Math.log10(0.03));
   const normToLfo = (t: number) => 0.03 * Math.pow(50 / 0.03, Math.max(0, Math.min(1, t)));
 
   const whiteKeys = KEYBOARD_KEYS.filter((k) => !k.isBlack);
   const fmtHz = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)}k` : `${Math.round(hz)}`);
+  const fmtSec = (s: number) => (s < 1 ? `${Math.round(s * 1000)} ms` : `${s.toFixed(2)} s`);
   const assignedCount = Object.keys(midiMap).length;
 
   // Exact measured Kawai Synthesizer-100F grid (1260px silkscreen span, derived from orthographic front photo)
@@ -1413,11 +1428,12 @@ export function SynthView() {
                           label="ATTACK"
                           topLabel="SLOW"
                           cap="black"
-                          min={0.005}
-                          max={1.4}
-                          step={0.01}
-                          value={params.env1Attack}
-                          onChange={(v) => updateParam('env1Attack', v)}
+                          min={0}
+                          max={1}
+                          step={0.004}
+                          value={attackToNorm(params.env1Attack)}
+                          onChange={(v) => updateParam('env1Attack', normToAttack(v))}
+                          title={`ENV I Attack: ${fmtSec(params.env1Attack)} · 2 MΩ(A) [4 ms – 4.5 s]`}
                         />
                       )}
                       {learnSlot(
@@ -1426,11 +1442,12 @@ export function SynthView() {
                           label="DECAY"
                           topLabel="LONG"
                           cap="black"
-                          min={0.02}
-                          max={2.2}
-                          step={0.01}
-                          value={params.env1Decay}
-                          onChange={(v) => updateParam('env1Decay', v)}
+                          min={0}
+                          max={1}
+                          step={0.004}
+                          value={decayToNorm(params.env1Decay)}
+                          onChange={(v) => updateParam('env1Decay', normToDecay(v))}
+                          title={`ENV I Decay: ${fmtSec(params.env1Decay)} · 2 MΩ(A) [6 ms – 6.0 s]`}
                         />
                       )}
                     </div>
@@ -1487,11 +1504,12 @@ export function SynthView() {
                           label="ATTACK"
                           topLabel="SLOW"
                           cap="black"
-                          min={0.005}
-                          max={1.4}
-                          step={0.01}
-                          value={params.env2Attack}
-                          onChange={(v) => updateParam('env2Attack', v)}
+                          min={0}
+                          max={1}
+                          step={0.004}
+                          value={attackToNorm(params.env2Attack)}
+                          onChange={(v) => updateParam('env2Attack', normToAttack(v))}
+                          title={`ENV II Attack: ${fmtSec(params.env2Attack)} · 2 MΩ(A) [4 ms – 4.5 s]`}
                         />
                       )}
                       {learnSlot(
@@ -1500,11 +1518,12 @@ export function SynthView() {
                           label="DECAY"
                           topLabel="LONG"
                           cap="black"
-                          min={0.02}
-                          max={2.2}
-                          step={0.01}
-                          value={params.env2Decay}
-                          onChange={(v) => updateParam('env2Decay', v)}
+                          min={0}
+                          max={1}
+                          step={0.004}
+                          value={decayToNorm(params.env2Decay)}
+                          onChange={(v) => updateParam('env2Decay', normToDecay(v))}
+                          title={`ENV II Decay: ${fmtSec(params.env2Decay)} · 2 MΩ(A) [6 ms – 6.0 s]`}
                         />
                       )}
                     </div>
@@ -1540,6 +1559,7 @@ export function SynthView() {
                           step={0.1}
                           value={params.tuneSemitones}
                           onChange={(v) => updateParam('tuneSemitones', v)}
+                          title={`VCO Tune: ${params.tuneSemitones >= 0 ? '+' : ''}${params.tuneSemitones.toFixed(1)} st · 10 kΩ(B) [0–0.67 V]`}
                         />
                       )}
                     </div>
@@ -1615,6 +1635,7 @@ export function SynthView() {
                           step={0.004}
                           value={cutoffToNorm(params.cutoffHz)}
                           onChange={(v) => updateParam('cutoffHz', normToCutoff(v))}
+                          title={`VCF Cut Off: ${fmtHz(params.cutoffHz)} Hz · 50 kΩ(B) [0–10 V]`}
                         />
                       )}
                       {learnSlot(
@@ -1629,6 +1650,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.peak}
                           onChange={(v) => updateParam('peak', v)}
+                          title={`VCF Peak: ${Math.round(params.peak * 100)}% · 100 kΩ(A) + 10 µF`}
                         />
                       )}
                     </div>
@@ -1659,6 +1681,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.vcaInitialGain}
                           onChange={(v) => updateParam('vcaInitialGain', v)}
+                          title={`VCA Gain: ${(vcaGainLoaded(params.vcaInitialGain) * 10).toFixed(2)} V (cargado 470 kΩ) · 50 kΩ(B)`}
                         />
                       )}
                     </div>
@@ -1689,6 +1712,7 @@ export function SynthView() {
                           step={0.005}
                           value={hpfToNorm(params.hpfHz)}
                           onChange={(v) => updateParam('hpfHz', normToHpf(v))}
+                          title={`HPF RC: ${fmtHz(params.hpfHz)} Hz (${Math.round(hpfResistanceOhm(hpfToNorm(params.hpfHz)) / 1000)} kΩ / 3.3 nF) · panel 10 Hz–16 kHz / RC 24.1 Hz–48.2 kHz`}
                         />
                       )}
                     </div>
@@ -1710,6 +1734,7 @@ export function SynthView() {
                         step={0.01}
                         value={params.masterVolume}
                         onChange={(v) => updateParam('masterVolume', v)}
+                        title={`Volume: ${Math.round(params.masterVolume * 100)}% · 10 kΩ(B) [LOW OUT -30.6 dB]`}
                       />
                     )}
                   </div>
@@ -1744,6 +1769,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.portamentoTime}
                           onChange={(v) => updateParam('portamentoTime', v)}
+                          title={`Portamento: ${params.portamentoTime > 0.005 ? `τ=${portamentoTauSec(params.portamentoTime).toFixed(2)} s` : 'bypass'} · 560 kΩ + 2 MΩ(A) / C_eq=2 µF`}
                         />
                       )}
                     </div>
@@ -1778,6 +1804,7 @@ export function SynthView() {
                           step={0.005}
                           value={lfoToNorm(params.lfoRateHz)}
                           onChange={(v) => updateParam('lfoRateHz', normToLfo(v))}
+                          title={`LFO Rate: ${params.lfoRateHz < 1 ? params.lfoRateHz.toFixed(2) : params.lfoRateHz.toFixed(1)} Hz · ${lfoWiperVoltage(lfoToNorm(params.lfoRateHz)).toFixed(2)} V (50 kΩ A continuo)`}
                         />
                       )}
                       {learnSlot(
@@ -1815,6 +1842,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.vcoDelayVib}
                           onChange={(v) => updateParam('vcoDelayVib', v)}
+                          title={`Delay Vib.: ${Math.round(params.vcoDelayVib * 100)}% · 50 kΩ(A) [rampa 340 ms]`}
                         />
                       )}
                     </div>
@@ -1829,6 +1857,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.vcoLfo}
                           onChange={(v) => updateParam('vcoLfo', v)}
+                          title={`VCO LFO: ${Math.round(params.vcoLfo * 100)}% · 50 kΩ(A) → 150 kΩ`}
                         />
                       )}
                     </div>
@@ -1843,6 +1872,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.vcoEnv}
                           onChange={(v) => updateParam('vcoEnv', v)}
+                          title={`VCO ENV: ${Math.round(params.vcoEnv * 100)}% · 50 kΩ(A) → 560 kΩ`}
                         />
                       )}
                     </div>
@@ -1897,6 +1927,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.vcfExp}
                           onChange={(v) => updateParam('vcfExp', v)}
+                          title={`VCF ${params.vcfModSource === 'EXP' ? 'EXP.' : 'VCO FM'}: ${Math.round(params.vcfExp * 100)}% · 50 kΩ(A) → 82 kΩ`}
                         />
                       )}
                     </div>
@@ -1911,6 +1942,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.vcfLfo}
                           onChange={(v) => updateParam('vcfLfo', v)}
+                          title={`VCF LFO: ${Math.round(params.vcfLfo * 100)}% · 50 kΩ(A) → 82 kΩ`}
                         />
                       )}
                     </div>
@@ -1925,6 +1957,7 @@ export function SynthView() {
                           step={0.01}
                           value={params.vcfEnvI}
                           onChange={(v) => updateParam('vcfEnvI', v)}
+                          title={`VCF ENV I: ${Math.round(params.vcfEnvI * 100)}% · 50 kΩ(A) → 100 kΩ`}
                         />
                       )}
                     </div>

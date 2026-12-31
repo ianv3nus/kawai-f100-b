@@ -7,7 +7,13 @@
 // mode flags) hoisted out of the per-sample loop, two-slice branchless FIR decimator, and
 // trig identity for mains ripple when hum is active (skipped entirely when hum === 0).
 
-import type { KawaiSynthParams } from './kawaiParams';
+import {
+  SCHEMATIC_SPECS,
+  jisATaper,
+  portamentoTauSec,
+  vcaGainLoaded,
+  type KawaiSynthParams,
+} from './kawaiParams';
 
 export const OVERSAMPLE = 4;
 
@@ -19,8 +25,9 @@ export const CAL = {
   kResidualMod470: 0.12,
   kMax: 4.45,
   peakTaper: 1.35,
-  /** Corner of the capacitor coupling in the PEAK loop. */
-  feedbackHpHz: 4,
+  /** Corner of the capacitor coupling in the PEAK loop (calibrated max for 100 Hz tracking). */
+  feedbackHpHz: SCHEMATIC_SPECS.peakFbHpCalMaxHz,
+  feedbackHpMinHz: SCHEMATIC_SPECS.peakFbHpMinHz,
   envIOctaves: 7,
   lfoVcfOctaves: 4,
   vcoVcfOctaves: 3,
@@ -28,7 +35,7 @@ export const CAL = {
   lfoVcoCents: 1900,
   envVcoCents: 3600,
   delayVibCents: 200,
-  delayVibDelaySec: 0.35,
+  delayVibDelaySec: SCHEMATIC_SPECS.delayVibDelaySec,
   delayVibFadeSec: 0.25,
   lowMinHz: 0.03,
   lowMaxHz: 1000,
@@ -151,7 +158,6 @@ export class KawaiVoice {
   private readonly invSr: number;
   private readonly smooth: number;
   private readonly vcaGateCoeff: number;
-  private readonly fbCoeff: number;
   private readonly dcCoeff: number;
   private readonly cutCoeff: number;
   private readonly maxFc: number;
@@ -204,7 +210,6 @@ export class KawaiVoice {
     this.invSr = 1 / sampleRate;
     this.smooth = 1 - Math.exp(-1 / (0.008 * sampleRate));
     this.vcaGateCoeff = 1 - Math.exp(-1 / (0.002 * sampleRate));
-    this.fbCoeff = 1 - Math.exp((-TWO_PI * CAL.feedbackHpHz) / this.osr);
     this.dcCoeff = Math.exp((-TWO_PI * 4) / sampleRate);
     this.cutCoeff = 1 - Math.exp(-1 / (0.004 * sampleRate));
     this.maxFc = Math.min(20000, sampleRate * 0.45);
@@ -215,7 +220,7 @@ export class KawaiVoice {
     this.p = { ...params };
     this.logCutoff = Math.log2(params.cutoffHz);
     this.peak = params.peak;
-    this.vcaBase = params.vcaInitialGain;
+    this.vcaBase = vcaGainLoaded(params.vcaInitialGain);
     this.envI = params.vcfEnvI;
     this.hpLog = Math.log2(params.hpfHz);
   }
@@ -280,7 +285,6 @@ export class KawaiVoice {
     const invSr = this.invSr;
     const smooth = this.smooth;
     const vcaGateCoeff = this.vcaGateCoeff;
-    const fbCoeff = this.fbCoeff;
     const dcCoeff = this.dcCoeff;
     const cutCoeff = this.cutCoeff;
     const maxFc = this.maxFc;
@@ -308,25 +312,29 @@ export class KawaiVoice {
     const mainsInc = (p.mainsMode === '100v60' ? 60 : 50) * invSr;
     const driftInc = 0.17 * invSr;
     const lfoInc = clamp(p.lfoRateHz, 0.03, 50) * invSr;
-    const glideTau = 0.8 * Math.pow(clamp(p.portamentoTime, 0, 1), 1.6);
+    const glideTau = p.portamentoTime > 0.005 ? portamentoTauSec(p.portamentoTime) : 0;
     const glide = glideTau > 0.001 ? 1 - Math.exp(-invSr / glideTau) : 1;
     const kRes = p.topologyMode === 'mod470' ? CAL.kResidualMod470 : CAL.kResidualFactory;
     const kSpan = CAL.kMax - kRes;
 
     const e1IsAd = p.env1Mode === 'ad';
     const e1IsAr = p.env1Mode === 'ar';
-    const e1AtkC = 1 - Math.exp(-invSr / (Math.max(0.001, p.env1Attack) / 1.466));
-    const e1DecC = 1 - Math.exp(-invSr / (Math.max(0.02, p.env1Decay) / 3));
+    const e1AtkC = 1 - Math.exp(-invSr / (Math.max(SCHEMATIC_SPECS.envAttackMinSec, p.env1Attack) / 1.466));
+    const e1DecC = 1 - Math.exp(-invSr / (Math.max(SCHEMATIC_SPECS.envDecayMinSec, p.env1Decay) / 3));
 
     const e2IsAd = p.env2Mode === 'ad';
     const e2IsAr = p.env2Mode === 'ar';
-    const e2AtkC = 1 - Math.exp(-invSr / (Math.max(0.001, p.env2Attack) / 1.466));
-    const e2DecC = 1 - Math.exp(-invSr / (Math.max(0.02, p.env2Decay) / 3));
+    const e2AtkC = 1 - Math.exp(-invSr / (Math.max(SCHEMATIC_SPECS.envAttackMinSec, p.env2Attack) / 1.466));
+    const e2DecC = 1 - Math.exp(-invSr / (Math.max(SCHEMATIC_SPECS.envDecayMinSec, p.env2Decay) / 3));
 
     const targetLogCutoff = Math.log2(clamp(p.cutoffHz, 16, 20000));
     const targetPeak = clamp(p.peak, 0, 1);
+    // Dynamic 10 µF + 100 kΩ(A) feedback HPF corner (0.16 Hz at min PEAK -> 4.0 Hz calibrated max).
+    const fbHpHz =
+      CAL.feedbackHpMinHz + (CAL.feedbackHpHz - CAL.feedbackHpMinHz) * jisATaper(targetPeak);
+    const fbCoeff = 1 - Math.exp((-TWO_PI * fbHpHz) / osr);
     const targetEnvI = p.vcfEnvI;
-    const targetVcaBase = p.vcaInitialGain;
+    const targetVcaBase = vcaGainLoaded(p.vcaInitialGain);
     const targetHpLog = Math.log2(clamp(p.hpfHz, 10, 16000));
 
     const vcoLfoDepth = p.vcoLfo * p.vcoLfo * CAL.lfoVcoCents;
