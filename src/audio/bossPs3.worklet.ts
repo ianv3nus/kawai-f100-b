@@ -228,11 +228,11 @@ class BossPs3Processor extends AudioWorkletProcessor {
     };
   }
 
-  private readDelay(buf: Float32Array, delaySamples: number): number {
+  private readDelay(buf: Float32Array, delaySamples: number, writeIdx: number): number {
     let d = delaySamples;
     if (d < 1) d = 1;
     else if (d > this.maxDelaySamples - 2) d = this.maxDelaySamples - 2;
-    let readPos = this.delayWriteIdx - d;
+    let readPos = writeIdx - d;
     if (readPos < 0) readPos += this.maxDelaySamples;
     const i0 = readPos | 0;
     const i1 = i0 + 1 >= this.maxDelaySamples ? 0 : i0 + 1;
@@ -405,17 +405,17 @@ class BossPs3Processor extends AudioWorkletProcessor {
       let wetR = 0;
 
       if (isDelayOnly) {
-        wetL = this.readDelay(this.delayBufL, delSamp);
-        wetR = this.readDelay(this.delayBufR, delSamp);
+        wetL = this.readDelay(this.delayBufL, delSamp, wIdx);
+        wetR = this.readDelay(this.delayBufR, delSamp, wIdx);
       } else if (mode === 4) {
         // Subtle stereo detune widening using mirrored grain offset for authentic PS-3 chorus shimmer
-        const shiftInL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
-        const shiftInR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp) : delayInR;
+        const shiftInL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp, wIdx) : delayInL;
+        const shiftInR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp, wIdx) : delayInR;
         wetL = this.shifterA.process(shiftInL, ratioA, winSamp, false);
         wetR = this.shifterB.process(shiftInR, 1 / ratioA, winSamp * 1.06, false);
       } else if (mode === 5 || mode === 6 || mode === 7) {
-        const shiftInL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
-        const shiftInR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp) : delayInR;
+        const shiftInL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp, wIdx) : delayInL;
+        const shiftInR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp, wIdx) : delayInR;
         const sL = this.shifterA.process(shiftInL, ratioA, winSamp, isReverse);
         const sR = mode === 7
           ? this.shifterB.process(shiftInR, ratioA * 1.003, winSamp * 0.97, true)
@@ -423,28 +423,28 @@ class BossPs3Processor extends AudioWorkletProcessor {
         wetL = sL;
         wetR = sR;
       } else if (mode === 8) {
-        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
-        const srcR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp) : delayInR;
+        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp, wIdx) : delayInL;
+        const srcR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp, wIdx) : delayInR;
         const dA = this.shifterA.process(srcL, ratioA, winSamp, false);
         const dB = this.shifterB.process(srcR, ratioB, winSamp * 1.08, false);
         wetL = dA * 0.78 + dB * 0.26;
         wetR = dB * 0.78 + dA * 0.26;
       } else if (mode === 9) {
-        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
-        const srcR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp) : delayInR;
+        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp, wIdx) : delayInL;
+        const srcR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp, wIdx) : delayInR;
         const pA = this.shifterA.process(srcL, ratioA, slowWinSamp, false);
         const dB = this.shifterB.process(srcR, ratioB, winSamp, false);
         wetL = pA * 0.76 + dB * 0.24;
         wetR = dB * 0.76 + pA * 0.24;
       } else if (mode === 10) {
-        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
-        const srcR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp) : delayInR;
+        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp, wIdx) : delayInL;
+        const srcR = delSamp > 64 ? this.readDelay(this.delayBufR, delSamp, wIdx) : delayInR;
         const pA = this.shifterA.process(srcL, ratioA, winSamp, false);
         const pB = this.shifterB.process(srcR, ratioB, winSamp * 1.04, false);
         wetL = pA * 0.74 + pB * 0.24;
         wetR = pB * 0.74 + pA * 0.24;
       } else {
-        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp) : delayInL;
+        const srcL = delSamp > 64 ? this.readDelay(this.delayBufL, delSamp, wIdx) : delayInL;
         const p = this.shifterA.process(srcL, ratioSweep, winSamp, false);
         wetL = p;
         wetR = p;
