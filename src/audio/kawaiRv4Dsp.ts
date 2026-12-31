@@ -271,6 +271,10 @@ class Rv4SectionDsp {
     return this.isActive() && this.effect?.getIrSamples ? this.effect.getIrSamples() : 0;
   }
 
+  public destroyEffectImmediate(): void {
+    this.teardown();
+  }
+
   private setGraphConnected(connect: boolean): void {
     if (this.disconnectTimer !== null) {
       clearTimeout(this.disconnectTimer);
@@ -284,37 +288,51 @@ class Rv4SectionDsp {
       }
       return;
     }
-    if (this.isConnected) {
+    if (this.isConnected || this.effect !== null) {
       this.disconnectTimer = setTimeout(() => {
         this.disconnectTimer = null;
-        try {
-          this.input.disconnect(this.fxIn);
-          this.fxOut.disconnect(this.eqSplit);
-        } catch {
-          // ignore
+        if (this.isConnected) {
+          try {
+            this.input.disconnect(this.fxIn);
+            this.fxOut.disconnect(this.eqSplit);
+          } catch {
+            // ignore
+          }
+          this.isConnected = false;
         }
-        this.isConnected = false;
-      }, 48);
+        if (this.effect) {
+          try {
+            this.effect.dispose();
+          } catch {
+            // ignore
+          }
+          this.effect = null;
+        }
+      }, 96);
     }
   }
 
   public apply(sec: Rv4SectionState, commit = true, lightMode = false): void {
     const now = this.ctx.currentTime;
+    const shouldBeActive = sec.algorithm !== 'OFF' && !sec.bypassed;
+
     if (sec.algorithm !== this.currentId) {
       this.teardown();
       this.currentId = sec.algorithm;
-      if (sec.algorithm !== 'OFF') {
-        this.effect = this.build(sec.algorithm);
-      }
     }
 
-    const active = sec.algorithm !== 'OFF' && !sec.bypassed && this.effect !== null;
-    if (!active) {
+    if (!shouldBeActive) {
       this.dryGain.gain.setTargetAtTime(1, now, 0.012);
       this.wetGain.gain.setTargetAtTime(0, now, 0.012);
       this.outLevel.gain.setTargetAtTime(1, now, 0.012);
       this.setGraphConnected(false);
       return;
+    }
+
+    let rebuilt = false;
+    if (!this.effect && sec.algorithm !== 'OFF') {
+      this.effect = this.build(sec.algorithm);
+      rebuilt = true;
     }
 
     this.setGraphConnected(true);
@@ -333,7 +351,7 @@ class Rv4SectionDsp {
     this.hpfR.frequency.setTargetAtTime(hp, now, 0.02);
 
     setStereoWidth(this.wLL, this.wLR, this.wRL, this.wRR, sec.width, now);
-    this.effect?.update(sec, now, commit, lightMode);
+    this.effect?.update(sec, now, commit || rebuilt, lightMode);
   }
 
   private teardown(): void {
@@ -955,9 +973,54 @@ class Rv4SectionDsp {
         };
       }
 
-      case 'CHORUS':
       case 'FLANGER': {
-        const isFlange = id === 'FLANGER';
+        const flanger = new AudioWorkletNode(ctx, 'kawai-flanger-processor', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+          channelCount: 2,
+          channelCountMode: 'explicit',
+        });
+
+        inNode.connect(flanger);
+        flanger.connect(outNode);
+
+        return {
+          id,
+          update: (s) => {
+            const baseSec = 0.002 + s.param2 * 0.004;
+            const depthSec = Math.min(baseSec * 0.82, 0.0007 + s.param2 * 0.0036);
+            const fb = 0.72 * s.hiDamp;
+            flanger.port.postMessage({
+              type: 'params',
+              rateHz: 0.08 + s.time * 4.8,
+              baseSec,
+              depthSec,
+              fbL: fb,
+              fbR: -fb,
+              dry: 0.0,
+              wet: 1.0,
+              invertR: true,
+              dampHz: 7200,
+            });
+          },
+          dispose: () => {
+            try {
+              flanger.port.postMessage({ type: 'dispose' });
+            } catch {
+              // ignore
+            }
+            try {
+              inNode.disconnect(flanger);
+            } catch {
+              // ignore
+            }
+            cleanup([flanger]);
+          },
+        };
+      }
+
+      case 'CHORUS': {
         const split = ctx.createChannelSplitter(2);
         const merge = ctx.createChannelMerger(2);
         const dL = ctx.createDelay(0.08);
@@ -974,7 +1037,7 @@ class Rv4SectionDsp {
         const inv = ctx.createGain();
         inv.gain.value = -1;
 
-        lfoL.type = isFlange ? 'triangle' : 'sine';
+        lfoL.type = 'sine';
         lfoL.connect(depL);
         lfoL.connect(inv);
         inv.connect(depR);
@@ -998,17 +1061,17 @@ class Rv4SectionDsp {
         return {
           id,
           update: (s, now) => {
-            const rate = 0.08 + s.time * (isFlange ? 4.8 : 6.2);
+            const rate = 0.08 + s.time * 6.2;
             lfoL.frequency.setTargetAtTime(rate, now, 0.02);
-            const base = isFlange ? 0.002 + s.param2 * 0.004 : 0.015 + s.param2 * 0.012;
-            const depth = Math.min(base * 0.82, isFlange ? 0.0007 + s.param2 * 0.0036 : 0.001 + s.param2 * 0.0085);
+            const base = 0.015 + s.param2 * 0.012;
+            const depth = Math.min(base * 0.82, 0.001 + s.param2 * 0.0085);
             dL.delayTime.setTargetAtTime(base, now, 0.02);
             dR.delayTime.setTargetAtTime(base, now, 0.02);
             depL.gain.setTargetAtTime(depth, now, 0.02);
             depR.gain.setTargetAtTime(depth, now, 0.02);
-            const fb = (isFlange ? 0.72 : 0.36) * s.hiDamp;
+            const fb = 0.36 * s.hiDamp;
             fbL.gain.setTargetAtTime(fb, now, 0.02);
-            fbR.gain.setTargetAtTime(isFlange ? -fb : fb, now, 0.02);
+            fbR.gain.setTargetAtTime(fb, now, 0.02);
           },
           dispose: () => {
             try {
@@ -1083,99 +1146,52 @@ class Rv4SectionDsp {
       case 'BI_PHASE': {
         const isBi = id === 'BI_PHASE';
         const stages = isBi ? 8 : 4;
-        const split = ctx.createChannelSplitter(2);
-        const merge = ctx.createChannelMerger(2);
-        const lfo1 = ctx.createOscillator();
-        const lfo2 = isBi ? ctx.createOscillator() : null;
-        const depL1 = ctx.createGain();
-        const depR1 = ctx.createGain();
-        const depL2 = isBi ? ctx.createGain() : null;
-        const depR2 = isBi ? ctx.createGain() : null;
-        const inv1 = ctx.createGain();
-        inv1.gain.value = -1;
-        const inv2 = isBi ? ctx.createGain() : null;
-        if (inv2) inv2.gain.value = -1;
-        const fbL = ctx.createGain();
-        const fbR = ctx.createGain();
+        const phaser = new AudioWorkletNode(ctx, 'kawai-phaser-processor', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+          channelCount: 2,
+          channelCountMode: 'explicit',
+        });
 
-        lfo1.type = 'sine';
-        lfo1.start();
-        lfo1.connect(depL1);
-        lfo1.connect(inv1);
-        inv1.connect(depR1);
-
-        const stops: AudioScheduledSourceNode[] = [lfo1];
-        const extras: AudioNode[] = [];
-        if (lfo2 && depL2 && depR2 && inv2) {
-          lfo2.type = 'triangle';
-          lfo2.start();
-          lfo2.connect(depL2);
-          lfo2.connect(inv2);
-          inv2.connect(depR2);
-          stops.push(lfo2);
-          extras.push(lfo2, depL2, depR2, inv2);
-        }
-
-        const stL: BiquadFilterNode[] = [];
-        const stR: BiquadFilterNode[] = [];
-        for (let i = 0; i < stages; i++) {
-          const a = ctx.createBiquadFilter();
-          const b = ctx.createBiquadFilter();
-          a.type = 'allpass';
-          b.type = 'allpass';
-          a.frequency.value = 880 + i * 240;
-          b.frequency.value = 960 + i * 240;
-          stL.push(a);
-          stR.push(b);
-          if (isBi && i >= 4 && depL2 && depR2) {
-            depL2.connect(a.frequency);
-            depR2.connect(b.frequency);
-          } else {
-            depL1.connect(a.frequency);
-            depR1.connect(b.frequency);
-          }
-        }
-
-        inNode.connect(split);
-        split.connect(stL[0], 0);
-        split.connect(stR[0], 1);
-        for (let i = 0; i < stages - 1; i++) {
-          stL[i].connect(stL[i + 1]);
-          stR[i].connect(stR[i + 1]);
-        }
-        stL[stages - 1].connect(fbL);
-        fbL.connect(stL[0]);
-        stR[stages - 1].connect(fbR);
-        fbR.connect(stR[0]);
-        stL[stages - 1].connect(merge, 0, 0);
-        stR[stages - 1].connect(merge, 0, 1);
-        merge.connect(outNode);
+        inNode.connect(phaser);
+        phaser.connect(outNode);
 
         return {
           id,
-          update: (s, now) => {
-            const rate = 0.1 + s.time * 6.5;
-            lfo1.frequency.setTargetAtTime(rate, now, 0.02);
-            if (lfo2) lfo2.frequency.setTargetAtTime(rate * 0.62 + 0.08, now, 0.02);
-            // Strictly keep sweep below lowest allpass center frequency (880 Hz) to avoid buzzing
-            const depth = 180 + s.param2 * 480;
-            depL1.gain.setTargetAtTime(depth, now, 0.02);
-            depR1.gain.setTargetAtTime(depth, now, 0.02);
-            if (depL2 && depR2) {
-              depL2.gain.setTargetAtTime(depth * 0.85, now, 0.02);
-              depR2.gain.setTargetAtTime(depth * 0.85, now, 0.02);
-            }
-            const fb = s.hiDamp * (isBi ? 0.62 : 0.64);
-            fbL.gain.setTargetAtTime(fb, now, 0.02);
-            fbR.gain.setTargetAtTime(fb, now, 0.02);
+          update: (s) => {
+            const rateHz = 0.1 + s.time * 6.5;
+            const depthHz = 180 + s.param2 * 480;
+            phaser.port.postMessage({
+              type: 'params',
+              stages,
+              biPhase: isBi,
+              invertR: true,
+              rateHz,
+              rate2Hz: rateHz * 0.62 + 0.08,
+              depthHz,
+              depth2Hz: depthHz * 0.85,
+              feedback: s.hiDamp * (isBi ? 0.62 : 0.64),
+              q: 1.0,
+              baseStartL: 880,
+              baseStartR: 960,
+              baseStep: 240,
+              dry: 0.0,
+              wet: 1.0,
+            });
           },
           dispose: () => {
             try {
-              inNode.disconnect(split);
+              phaser.port.postMessage({ type: 'dispose' });
             } catch {
               // ignore
             }
-            cleanup([split, merge, lfo1, depL1, depR1, inv1, fbL, fbR, ...extras, ...stL, ...stR], stops);
+            try {
+              inNode.disconnect(phaser);
+            } catch {
+              // ignore
+            }
+            cleanup([phaser]);
           },
         };
       }
@@ -1366,7 +1382,8 @@ export class KawaiRv4Dsp {
           // ignore
         }
         this.isMasterConnected = false;
-      }, 48);
+        for (const s of this.sections) s.destroyEffectImmediate();
+      }, 96);
     }
   }
 

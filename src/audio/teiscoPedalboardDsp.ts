@@ -204,37 +204,50 @@ class PedalSlotDsp {
       }
       return;
     }
-    if (this.isConnected) {
+    if (this.isConnected || this.effect !== null) {
       this.disconnectTimer = setTimeout(() => {
         this.disconnectTimer = null;
-        try {
-          this.input.disconnect(this.fxIn);
-          this.fxOut.disconnect(this.dcBlock);
-        } catch {
-          // ignore
+        if (this.isConnected) {
+          try {
+            this.input.disconnect(this.fxIn);
+            this.fxOut.disconnect(this.dcBlock);
+          } catch {
+            // ignore
+          }
+          this.isConnected = false;
         }
-        this.isConnected = false;
-      }, 36);
+        if (this.effect) {
+          try {
+            this.effect.dispose();
+          } catch {
+            // ignore
+          }
+          this.effect = null;
+        }
+      }, 48);
     }
   }
 
   public apply(slot: PedalSlotState, commit = true): void {
     const now = this.ctx.currentTime;
+    const moreIndependent = slot.id === 'xeisco-distortion' && (slot.knobs.moreOn ?? 0) >= 0.5;
+    const shouldBeActive = slot.id !== 'none' && (!slot.bypassed || moreIndependent);
+
     if (slot.id !== this.currentId) {
       this.teardown();
       this.currentId = slot.id;
-      if (slot.id !== 'none') {
-        this.effect = this.build(slot.id);
-      }
     }
 
-    const moreIndependent = slot.id === 'xeisco-distortion' && (slot.knobs.moreOn ?? 0) >= 0.5;
-    const active = slot.id !== 'none' && (!slot.bypassed || moreIndependent) && this.effect !== null;
-    if (active) {
+    if (shouldBeActive) {
+      let rebuilt = false;
+      if (!this.effect && slot.id !== 'none') {
+        this.effect = this.build(slot.id);
+        rebuilt = true;
+      }
       this.setGraphConnected(true);
       this.dryGain.gain.setTargetAtTime(0, now, 0.006);
       this.wetGain.gain.setTargetAtTime(1, now, 0.006);
-      this.effect?.update(slot, now, commit);
+      this.effect?.update(slot, now, commit || rebuilt);
     } else {
       this.dryGain.gain.setTargetAtTime(1, now, 0.006);
       this.wetGain.gain.setTargetAtTime(0, now, 0.006);
@@ -301,54 +314,53 @@ class PedalSlotDsp {
 
     switch (id) {
       case 'flanger': {
-        const dry = ctx.createGain();
-        const wet = ctx.createGain();
-        const delay = ctx.createDelay(0.05);
-        const fbDamp = ctx.createBiquadFilter();
-        const fb = ctx.createGain();
-        const lfo = ctx.createOscillator();
-        const lfoDepth = ctx.createGain();
-        const out = ctx.createGain();
+        const flanger = new AudioWorkletNode(ctx, 'kawai-flanger-processor', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+          channelCount: 2,
+          channelCountMode: 'explicit',
+        });
 
-        dry.gain.value = 0.72;
-        wet.gain.value = 0.62;
-        delay.delayTime.value = 0.004;
-        fbDamp.type = 'lowpass';
-        fbDamp.frequency.value = 7200;
-        lfo.type = 'triangle';
-        lfo.start();
-
-        inNode.connect(dry);
-        dry.connect(out);
-        inNode.connect(delay);
-        delay.connect(fbDamp);
-        fbDamp.connect(fb);
-        fb.connect(delay);
-        fbDamp.connect(wet);
-        wet.connect(out);
-        out.connect(wetOut);
-        lfo.connect(lfoDepth);
-        lfoDepth.connect(delay.delayTime);
+        inNode.connect(flanger);
+        flanger.connect(wetOut);
 
         return {
           id,
-          update: (slot, now) => {
+          update: (slot) => {
             const rate = slot.knobs.rate ?? 0.35;
             const color = slot.knobs.color ?? 0.55;
             const range = slot.knobs.range ?? 0.65;
             const hard = slot.toggle === 'hard';
-            lfo.frequency.setTargetAtTime(0.08 + rate * 4.2, now, 0.02);
-            const base = 0.002 + range * 0.0038;
-            const depthSec = Math.min(base * 0.82, 0.0007 + range * 0.0036);
-            delay.delayTime.setTargetAtTime(base, now, 0.02);
-            lfoDepth.gain.setTargetAtTime(depthSec, now, 0.02);
+            const baseSec = 0.002 + range * 0.0038;
+            const depthSec = Math.min(baseSec * 0.82, 0.0007 + range * 0.0036);
             const fbVal = (hard ? 0.72 : 0.44) * (0.12 + color * 0.86);
-            fb.gain.setTargetAtTime(hard ? fbVal : -fbVal, now, 0.02);
+            const signedFb = hard ? fbVal : -fbVal;
+            flanger.port.postMessage({
+              type: 'params',
+              rateHz: 0.08 + rate * 4.2,
+              baseSec,
+              depthSec,
+              fbL: signedFb,
+              fbR: signedFb,
+              dry: 0.72,
+              wet: 0.62,
+              invertR: false,
+              dampHz: 7200,
+            });
           },
           dispose: () => {
-            inNode.disconnect(dry);
-            inNode.disconnect(delay);
-            cleanup([dry, wet, delay, fbDamp, fb, lfo, lfoDepth, out], [lfo]);
+            try {
+              flanger.port.postMessage({ type: 'dispose' });
+            } catch {
+              // ignore
+            }
+            try {
+              inNode.disconnect(flanger);
+            } catch {
+              // ignore
+            }
+            cleanup([flanger]);
           },
         };
       }
@@ -452,62 +464,51 @@ class PedalSlotDsp {
       }
 
       case 'phaser': {
-        const dry = ctx.createGain();
-        const wet = ctx.createGain();
-        const fb = ctx.createGain();
-        const lfo = ctx.createOscillator();
-        const lfoDepth = ctx.createGain();
-        const out = ctx.createGain();
+        const phaser = new AudioWorkletNode(ctx, 'kawai-phaser-processor', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+          channelCount: 2,
+          channelCountMode: 'explicit',
+        });
 
-        dry.gain.value = 0.65;
-        wet.gain.value = 0.65;
-        fb.gain.value = 0.45;
-        lfo.type = 'sine';
-        lfo.start();
-
-        const stages: BiquadFilterNode[] = [];
-        for (let i = 0; i < 6; i++) {
-          const ap = ctx.createBiquadFilter();
-          ap.type = 'allpass';
-          ap.frequency.value = 900 + i * 240;
-          ap.Q.value = 1.1;
-          stages.push(ap);
-        }
-
-        inNode.connect(dry);
-        dry.connect(out);
-        inNode.connect(stages[0]);
-        for (let i = 0; i < stages.length - 1; i++) {
-          stages[i].connect(stages[i + 1]);
-          lfoDepth.connect(stages[i].frequency);
-        }
-        lfoDepth.connect(stages[stages.length - 1].frequency);
-        lfo.connect(lfoDepth);
-        stages[stages.length - 1].connect(fb);
-        fb.connect(stages[0]);
-        stages[stages.length - 1].connect(wet);
-        wet.connect(out);
-        out.connect(wetOut);
+        inNode.connect(phaser);
+        phaser.connect(wetOut);
 
         return {
           id,
-          update: (slot, now) => {
+          update: (slot) => {
             const speed = slot.knobs.speed ?? 0.42;
             const modern = slot.toggle === 'modern';
-            lfo.frequency.setTargetAtTime(0.12 + speed * 6.5, now, 0.02);
-            // Keep LFO swing strictly below lowest allpass center freq so cutoff never goes negative
-            lfoDepth.gain.setTargetAtTime(modern ? 620 : 480, now, 0.02);
-            fb.gain.setTargetAtTime(modern ? 0.56 : 0.36, now, 0.02);
-            for (let i = 0; i < stages.length; i++) {
-              const base = modern ? 920 + i * 280 : 780 + i * 220;
-              stages[i].frequency.setTargetAtTime(base, now, 0.02);
-              stages[i].Q.setTargetAtTime(modern ? 1.9 : 1.0, now, 0.02);
-            }
+            const baseStart = modern ? 920 : 780;
+            phaser.port.postMessage({
+              type: 'params',
+              stages: 6,
+              biPhase: false,
+              invertR: false,
+              rateHz: 0.12 + speed * 6.5,
+              depthHz: modern ? 620 : 480,
+              feedback: modern ? 0.56 : 0.36,
+              q: modern ? 1.9 : 1.0,
+              baseStartL: baseStart,
+              baseStartR: baseStart,
+              baseStep: modern ? 280 : 220,
+              dry: 0.65,
+              wet: 0.65,
+            });
           },
           dispose: () => {
-            inNode.disconnect(dry);
-            inNode.disconnect(stages[0]);
-            cleanup([dry, wet, fb, lfo, lfoDepth, out, ...stages], [lfo]);
+            try {
+              phaser.port.postMessage({ type: 'dispose' });
+            } catch {
+              // ignore
+            }
+            try {
+              inNode.disconnect(phaser);
+            } catch {
+              // ignore
+            }
+            cleanup([phaser]);
           },
         };
       }

@@ -24,6 +24,10 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
 export function impulseCacheKey(
   sr: number,
   kind: Rv4ImpulseKind,
@@ -32,8 +36,8 @@ export function impulseCacheKey(
   lightMode: boolean,
   mono: boolean
 ): string {
-  const rtBucket = Math.round(revTimeNorm * 10);
-  const dpBucket = Math.round(hiDampNorm * 10);
+  const rtBucket = Math.round(clamp01(revTimeNorm) * 10);
+  const dpBucket = Math.round(clamp01(hiDampNorm) * 10);
   const channels = mono ? 1 : 2;
   return `${sr}:${lightMode ? 'L' : 'F'}:${channels}ch:${kind}:${rtBucket}:${dpBucket}`;
 }
@@ -47,19 +51,21 @@ export function generateImpulseSamples(
   mono = false
 ): GeneratedImpulse {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const key = impulseCacheKey(sr, kind, revTimeNorm, hiDampNorm, lightMode, mono);
+  const rtQ = Math.round(clamp01(revTimeNorm) * 10) / 10;
+  const dpQ = Math.round(clamp01(hiDampNorm) * 10) / 10;
+  const key = impulseCacheKey(sr, kind, rtQ, dpQ, lightMode, mono);
   const channels = mono ? 1 : 2;
 
   let dur =
     kind === 'gate'
-      ? Math.max(0.12, 0.14 + revTimeNorm * 0.88)
+      ? Math.max(0.12, 0.14 + rtQ * 0.88)
       : kind === 'se'
-      ? Math.max(0.45, 0.52 + revTimeNorm * 1.95)
+      ? Math.max(0.45, 0.52 + rtQ * 1.95)
       : kind === 'room'
-      ? Math.max(0.3, 0.32 + revTimeNorm * 2.2)
+      ? Math.max(0.3, 0.32 + rtQ * 2.2)
       : kind === 'hall'
-      ? Math.max(0.6, 0.8 + revTimeNorm * 3.8)
-      : Math.max(0.4, 0.48 + revTimeNorm * 3.8);
+      ? Math.max(0.6, 0.8 + rtQ * 3.8)
+      : Math.max(0.4, 0.48 + rtQ * 3.8);
   if (lightMode) {
     dur = Math.min(dur, 2.2);
   }
@@ -68,7 +74,7 @@ export function generateImpulseSamples(
   const randL = mulberry32(kind.charCodeAt(0) * 197 + 13);
   const randR = mulberry32(kind.charCodeAt(0) * 313 + 71);
 
-  const alpha = 0.08 + (1 - hiDampNorm) * 0.72;
+  const alpha = 0.08 + (1 - dpQ) * 0.72;
   const density =
     kind === 'plate'
       ? 0.92
@@ -136,7 +142,7 @@ export function generateImpulseSamples(
         env *= (length - i) / tailFadeSamples;
       }
 
-      const tailAlpha = alpha * (1 - t * hiDampNorm * 0.78);
+      const tailAlpha = alpha * (1 - t * dpQ * 0.78);
       lp += (tailAlpha > 0.05 ? tailAlpha : 0.05) * (white - lp);
       arr[i] = lp * env * 0.46;
     }

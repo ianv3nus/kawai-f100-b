@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, Save, FolderOpen, Image as ImageIcon, X, Sliders, Cable, VolumeX } from 'lucide-react';
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Mic, Save, FolderOpen, X, Sliders, Cable, VolumeX } from 'lucide-react';
 import {
   DEFAULT_SYNTH_PARAMS,
   Kawai100FEngine,
@@ -63,6 +63,8 @@ import {
 } from '../audio/kawaiRv4';
 import { KawaiRv4Rack } from './KawaiRv4Rack';
 import { AudioPerfMeter } from './AudioPerfMeter';
+import { SynthKeyboard, type SynthKeyboardHandle } from './SynthKeyboard';
+import { SynthOscilloscope } from './SynthOscilloscope';
 
 const FOOTAGES: VcoFootage[] = ['LOW', '64', '32', '16', '8', '4', '2'];
 
@@ -128,7 +130,9 @@ const KEYBOARD_KEYS = Array.from({ length: 37 }, (_, i) => {
 
 type CapColor = 'red' | 'white' | 'black' | 'grey';
 
-function KawaiFader({
+const WHITE_KEYS = KEYBOARD_KEYS.filter((k) => !k.isBlack);
+
+const KawaiFader = memo(function KawaiFader({
   label,
   topLabel,
   bottomLabel,
@@ -218,9 +222,9 @@ function KawaiFader({
       )}
     </div>
   );
-}
+});
 
-function SlideSwitch<T extends string>({
+function SlideSwitchInner<T extends string>({
   options,
   value,
   onChange,
@@ -280,7 +284,9 @@ function SlideSwitch<T extends string>({
   );
 }
 
-function RangeKnob({ value, onChange }: { value: VcoFootage; onChange: (v: VcoFootage) => void }) {
+const SlideSwitch = memo(SlideSwitchInner) as typeof SlideSwitchInner;
+
+const RangeKnob = memo(function RangeKnob({ value, onChange }: { value: VcoFootage; onChange: (v: VcoFootage) => void }) {
   const idx = FOOTAGES.indexOf(value);
   const angles = [-130, -88, -44, 0, 44, 88, 130];
   const angle = angles[idx] ?? 0;
@@ -353,9 +359,9 @@ function RangeKnob({ value, onChange }: { value: VcoFootage; onChange: (v: VcoFo
       <span className="font-sans text-[9.5px] font-semibold tracking-[0.07em] text-[#F1F4F8]">RANGE</span>
     </div>
   );
-}
+});
 
-function WaveIcon({ kind }: { kind: 'saw' | 'sq' | 'tri' | 'ad' | 'adr' | 'ar' }) {
+const WaveIcon = memo(function WaveIcon({ kind }: { kind: 'saw' | 'sq' | 'tri' | 'ad' | 'adr' | 'ar' }) {
   if (kind === 'saw') {
     return (
       <svg viewBox="0 0 18 10" className="w-[16px] h-[9px]" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -384,7 +390,7 @@ function WaveIcon({ kind }: { kind: 'saw' | 'sq' | 'tri' | 'ad' | 'adr' | 'ar' }
       <path d={path} />
     </svg>
   );
-}
+});
 
 interface RouteBox {
   left: number;
@@ -403,7 +409,7 @@ interface RouteBox {
  * Measures actual module borders, switch tracks, and fader slots so every white line
  * and directional arrowhead kisses the real control boundaries at any scale.
  */
-function PanelRoutingOverlay({
+const PanelRoutingOverlay = memo(function PanelRoutingOverlay({
   containerRef,
   layoutKey,
 }: {
@@ -613,15 +619,18 @@ function PanelRoutingOverlay({
       ))}
     </svg>
   );
-}
+});
 
 export function SynthView() {
   const engineRef = useRef<Kawai100FEngine | null>(null);
   const midiManagerRef = useRef<WebMidiManager | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const keyboardRef = useRef<SynthKeyboardHandle | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const faceplateRef = useRef<HTMLDivElement | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const paramsRef = useRef<KawaiSynthParams>(DEFAULT_SYNTH_PARAMS);
+  const pendingParamsRef = useRef<Partial<KawaiSynthParams> | null>(null);
+  const paramsRafRef = useRef<number | null>(null);
+  const skipNextParamsPushRef = useRef(false);
 
   // Zero-stale-closure refs for ultra-low-latency source-tagged keyboard, pointer, and MIDI handlers
   const activeSourcesRef = useRef<Map<string, number>>(new Map()); // sourceId (kbd:*, ptr:*, midi:*) -> midi
@@ -632,7 +641,6 @@ export function SynthView() {
 
   const [audioOn, setAudioOn] = useState(false);
   const [params, setParams] = useState<KawaiSynthParams>(DEFAULT_SYNTH_PARAMS);
-  const [activeNotes, setActiveNotes] = useState<number[]>([]);
   const [baseOctave, setBaseOctave] = useState(3);
   const [scopeMode, setScopeMode] = useState<'wave' | 'fft'>('wave');
   const [activePresetId, setActivePresetId] = useState<string>('bass-100f');
@@ -640,7 +648,6 @@ export function SynthView() {
   const [showPresetBank, setShowPresetBank] = useState(false);
   const [focusSaveInBank, setFocusSaveInBank] = useState(false);
   const [micActive, setMicActive] = useState(false);
-  const [showRefs, setShowRefs] = useState(false);
   const [scale, setScale] = useState(1);
 
   // Web MIDI + MIDI Learn state
@@ -673,7 +680,7 @@ export function SynthView() {
   }, [learningParam]);
 
   const syncActiveNotes = useCallback(() => {
-    setActiveNotes(Array.from(new Set(activeSourcesRef.current.values())));
+    keyboardRef.current?.setActiveNotes(Array.from(new Set(activeSourcesRef.current.values())));
   }, []);
 
   const ensureAudio = useCallback(async () => {
@@ -765,6 +772,7 @@ export function SynthView() {
   useEffect(() => {
     const engine = new Kawai100FEngine();
     engineRef.current = engine;
+    const unsubLatency = engine.onLatencyChange(setLatencyMs);
 
     const warmUp = () => {
       if (!engine.isAudioReady()) {
@@ -778,16 +786,48 @@ export function SynthView() {
     window.addEventListener('keydown', warmUp, { once: true, passive: true });
 
     return () => {
+      unsubLatency();
       window.removeEventListener('pointerdown', warmUp);
       window.removeEventListener('keydown', warmUp);
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (paramsRafRef.current !== null) cancelAnimationFrame(paramsRafRef.current);
       engine.dispose();
     };
   }, []);
 
   useEffect(() => {
+    paramsRef.current = params;
+    if (skipNextParamsPushRef.current) {
+      skipNextParamsPushRef.current = false;
+      return;
+    }
     engineRef.current?.applyParams(params);
   }, [params]);
+
+  // Throttle continuous knob/fader/CC updates to at most 1 engine push per frame,
+  // committing React state in a non-blocking transition so audio stays glitch-free.
+  const flushPendingParams = useCallback(() => {
+    paramsRafRef.current = null;
+    const patch = pendingParamsRef.current;
+    if (!patch) return;
+    pendingParamsRef.current = null;
+    const next: KawaiSynthParams = { ...paramsRef.current, ...patch };
+    paramsRef.current = next;
+    skipNextParamsPushRef.current = true;
+    engineRef.current?.applyParams(next);
+    startTransition(() => {
+      setParams(next);
+    });
+  }, []);
+
+  const scheduleParamPatch = useCallback(
+    (patch: Partial<KawaiSynthParams>) => {
+      pendingParamsRef.current = pendingParamsRef.current ? { ...pendingParamsRef.current, ...patch } : { ...patch };
+      if (paramsRafRef.current === null) {
+        paramsRafRef.current = requestAnimationFrame(flushPendingParams);
+      }
+    },
+    [flushPendingParams]
+  );
 
   const savePedalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveRv4TimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -896,15 +936,16 @@ export function SynthView() {
         );
         if (matchedKeys.length === 0) return;
 
-        setParams((prev) => {
-          const next = { ...prev } as Record<string, KawaiSynthParams[keyof KawaiSynthParams]>;
-          for (const key of matchedKeys) {
-            const desc = MIDI_CONTROLLABLE_PARAMS.find((p) => p.key === key);
-            if (!desc) continue;
-            next[key] = mapCcToParamValue(desc, ccValue);
-          }
-          return next as unknown as KawaiSynthParams;
-        });
+        const patch: Partial<KawaiSynthParams> = {};
+        const patchRec = patch as Record<string, KawaiSynthParams[keyof KawaiSynthParams]>;
+        let hasAny = false;
+        for (const key of matchedKeys) {
+          const desc = MIDI_CONTROLLABLE_PARAMS.find((p) => p.key === key);
+          if (!desc) continue;
+          patchRec[key] = mapCcToParamValue(desc, ccValue);
+          hasAny = true;
+        }
+        if (hasAny) scheduleParamPatch(patch);
       },
     });
     midiManagerRef.current = mgr;
@@ -918,7 +959,7 @@ export function SynthView() {
       mgr.dispose();
       midiManagerRef.current = null;
     };
-  }, [connectMidi, panicAllNotesOff, triggerNoteOff, triggerNoteOn]);
+  }, [connectMidi, panicAllNotesOff, scheduleParamPatch, triggerNoteOff, triggerNoteOn]);
 
   // FL Studio computer keyboard listener + comprehensive stuck-note safety handlers
   useEffect(() => {
@@ -1017,154 +1058,7 @@ export function SynthView() {
     };
   }, [panicAllNotesOff, releaseByPrefix, triggerNoteOff, triggerNoteOn]);
 
-  // Live oscilloscope (fully idle when off/hidden/silent — zero wasted rAF or canvas redraws)
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx2d = canvas.getContext('2d');
-    if (!ctx2d) return;
-
-    const timeData = new Uint8Array(1024);
-    const freqData = new Uint8Array(512);
-    let silentFrames = 0;
-    let sleepTimer: number | null = null;
-    let cancelled = false;
-
-    const drawBaseline = () => {
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx2d.fillStyle = '#090C10';
-      ctx2d.fillRect(0, 0, w, h);
-      ctx2d.strokeStyle = '#19212B';
-      ctx2d.lineWidth = 1;
-      ctx2d.beginPath();
-      ctx2d.moveTo(0, h / 2);
-      ctx2d.lineTo(w, h / 2);
-      ctx2d.stroke();
-    };
-
-    if (!audioOn) {
-      drawBaseline();
-      return;
-    }
-
-    const scheduleProbe = () => {
-      if (cancelled || sleepTimer !== null) return;
-      sleepTimer = window.setTimeout(() => {
-        sleepTimer = null;
-        if (cancelled) return;
-        if (document.hidden) {
-          scheduleProbe();
-          return;
-        }
-        const analyser = engineRef.current?.getAnalyser();
-        if (!analyser) {
-          scheduleProbe();
-          return;
-        }
-        analyser.getByteTimeDomainData(timeData);
-        let maxDev = 0;
-        for (let i = 0; i < timeData.length; i += 8) {
-          const d = Math.abs(timeData[i] - 128);
-          if (d > maxDev) maxDev = d;
-        }
-        if (maxDev > 1) {
-          silentFrames = 0;
-          rafRef.current = requestAnimationFrame(draw);
-        } else {
-          scheduleProbe();
-        }
-      }, 180);
-    };
-
-    // 30 fps is plenty for a small scope and halves its main-thread cost.
-    let lastDraw = 0;
-    const draw = (now: number) => {
-      if (cancelled) return;
-      if (document.hidden) {
-        scheduleProbe();
-        return;
-      }
-      if (now - lastDraw < 30) {
-        rafRef.current = requestAnimationFrame(draw);
-        return;
-      }
-      lastDraw = now;
-
-      const analyser = engineRef.current?.getAnalyser();
-      if (!analyser) {
-        drawBaseline();
-        scheduleProbe();
-        return;
-      }
-
-      analyser.getByteTimeDomainData(timeData);
-      let maxDev = 0;
-      for (let i = 0; i < timeData.length; i += 4) {
-        const d = Math.abs(timeData[i] - 128);
-        if (d > maxDev) maxDev = d;
-      }
-
-      if (maxDev <= 1) {
-        silentFrames++;
-        if (silentFrames >= 10) {
-          drawBaseline();
-          scheduleProbe();
-          return;
-        }
-      } else {
-        silentFrames = 0;
-      }
-
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx2d.fillStyle = '#090C10';
-      ctx2d.fillRect(0, 0, w, h);
-
-      ctx2d.strokeStyle = '#19212B';
-      ctx2d.lineWidth = 1;
-      ctx2d.beginPath();
-      ctx2d.moveTo(0, h / 2);
-      ctx2d.lineTo(w, h / 2);
-      ctx2d.stroke();
-
-      const stroke = params.topologyMode === 'mod470' ? '#34D399' : '#46B2E8';
-      ctx2d.strokeStyle = stroke;
-      ctx2d.lineWidth = 1.8;
-      if (scopeMode === 'wave') {
-        ctx2d.beginPath();
-        const slice = w / timeData.length;
-        for (let i = 0; i < timeData.length; i++) {
-          const v = timeData[i] / 128.0;
-          const y = (v * h) / 2;
-          if (i === 0) ctx2d.moveTo(0, y);
-          else ctx2d.lineTo(i * slice, y);
-        }
-        ctx2d.stroke();
-      } else {
-        analyser.getByteFrequencyData(freqData);
-        const barW = w / 56;
-        ctx2d.fillStyle = stroke;
-        for (let i = 0; i < 56; i++) {
-          const idx = Math.floor(Math.pow(i / 56, 1.8) * (freqData.length - 1));
-          const bh = (freqData[idx] / 255) * (h - 2);
-          ctx2d.fillRect(i * barW, h - bh, Math.max(2, barW - 1), bh);
-        }
-      }
-
-      rafRef.current = requestAnimationFrame(draw);
-    };
-
-    drawBaseline();
-    scheduleProbe();
-    return () => {
-      cancelled = true;
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      if (sleepTimer !== null) window.clearTimeout(sleepTimer);
-    };
-  }, [audioOn, scopeMode, params.topologyMode]);
-
-  const togglePower = async () => {
+  const togglePower = useCallback(async () => {
     if (!audioOn) {
       await ensureAudio();
     } else {
@@ -1172,17 +1066,36 @@ export function SynthView() {
       engineRef.current?.setPower(false);
       setAudioOn(false);
     }
-  };
+  }, [audioOn, ensureAudio, panicAllNotesOff]);
 
-  const updateParam = <K extends keyof KawaiSynthParams>(key: K, val: KawaiSynthParams[K]) => {
-    setParams((prev) => ({ ...prev, [key]: val }));
-  };
+  const toggleScopeMode = useCallback(() => {
+    setScopeMode((m) => (m === 'wave' ? 'fft' : 'wave'));
+  }, []);
 
-  const applyPreset = async (preset: SynthPreset) => {
-    setActivePresetId(preset.id);
-    setParams((prev) => ({ ...prev, ...preset.params }));
-    await ensureAudio();
-  };
+  const updateParam = useCallback(
+    <K extends keyof KawaiSynthParams>(key: K, val: KawaiSynthParams[K]) => {
+      scheduleParamPatch({ [key]: val } as Partial<KawaiSynthParams>);
+    },
+    [scheduleParamPatch]
+  );
+
+  const applyPreset = useCallback(
+    async (preset: SynthPreset) => {
+      if (paramsRafRef.current !== null) {
+        cancelAnimationFrame(paramsRafRef.current);
+        paramsRafRef.current = null;
+      }
+      pendingParamsRef.current = null;
+      setActivePresetId(preset.id);
+      const next: KawaiSynthParams = { ...paramsRef.current, ...preset.params };
+      paramsRef.current = next;
+      skipNextParamsPushRef.current = true;
+      engineRef.current?.applyParams(next);
+      setParams(next);
+      await ensureAudio();
+    },
+    [ensureAudio]
+  );
 
   const handleCreateUserPreset = (name: string, description: string) => {
     const created = createUserPreset(name, params, description);
@@ -1226,33 +1139,42 @@ export function SynthView() {
     setShowPresetBank(true);
   };
 
-  const handleMicToggle = async () => {
+  const handleMicToggle = useCallback(async () => {
     await ensureAudio();
     const ok = await engineRef.current?.enableMicInput();
     if (ok) {
       setMicActive(true);
       updateParam('source', 'AUDIO_IN');
     }
-  };
+  }, [ensureAudio, updateParam]);
 
-  const handleKeyPointerDown = (e: React.PointerEvent, midi: number) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    e.preventDefault();
-    e.stopPropagation();
-    triggerNoteOn(`ptr:${e.pointerId}`, midi);
-  };
+  const handleKeyPointerDown = useCallback(
+    (e: React.PointerEvent, midi: number) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      e.stopPropagation();
+      triggerNoteOn(`ptr:${e.pointerId}`, midi);
+    },
+    [triggerNoteOn]
+  );
 
-  const handleKeyPointerUp = (e: React.PointerEvent, _midi: number) => {
-    e.stopPropagation();
-    triggerNoteOff(`ptr:${e.pointerId}`);
-  };
+  const handleKeyPointerUp = useCallback(
+    (e: React.PointerEvent, _midi: number) => {
+      e.stopPropagation();
+      triggerNoteOff(`ptr:${e.pointerId}`);
+    },
+    [triggerNoteOff]
+  );
 
-  const handleKeyPointerLeave = (e: React.PointerEvent, midi: number) => {
-    const srcId = `ptr:${e.pointerId}`;
-    if (activeSourcesRef.current.get(srcId) === midi) {
-      triggerNoteOff(srcId);
-    }
-  };
+  const handleKeyPointerLeave = useCallback(
+    (e: React.PointerEvent, midi: number) => {
+      const srcId = `ptr:${e.pointerId}`;
+      if (activeSourcesRef.current.get(srcId) === midi) {
+        triggerNoteOff(srcId);
+      }
+    },
+    [triggerNoteOff]
+  );
 
   const clearMidiBinding = (key: keyof KawaiSynthParams) => {
     setMidiMap((prev) => {
@@ -1345,7 +1267,7 @@ export function SynthView() {
   const lfoToNorm = (hz: number) => (Math.log10(Math.max(0.03, hz)) - Math.log10(0.03)) / (Math.log10(50) - Math.log10(0.03));
   const normToLfo = (t: number) => 0.03 * Math.pow(50 / 0.03, Math.max(0, Math.min(1, t)));
 
-  const whiteKeys = KEYBOARD_KEYS.filter((k) => !k.isBlack);
+  const whiteKeys = WHITE_KEYS;
   const fmtHz = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)}k` : `${Math.round(hz)}`);
   const fmtSec = (s: number) => (s < 1 ? `${Math.round(s * 1000)} ms` : `${s.toFixed(2)} s`);
   const assignedCount = Object.keys(midiMap).length;
@@ -2032,57 +1954,15 @@ export function SynthView() {
               <div className="h-[5px] bg-[#060709] shrink-0" />
 
               {/* === 37-KEY (F2–F5) SCULPTED KEYBOARD WITH FL STUDIO SPLIT LEGENDS === */}
-              <div className="relative flex flex-1 select-none bg-[#0A0C0F] touch-none">
-                {whiteKeys.map((wk) => {
-                  const pressed = activeNotes.includes(wk.midi);
-                  const legend = keyLegendMap.get(wk.midi);
-                  return (
-                    <button
-                      key={wk.midi}
-                      type="button"
-                      onPointerDown={(e) => handleKeyPointerDown(e, wk.midi)}
-                      onPointerUp={(e) => handleKeyPointerUp(e, wk.midi)}
-                      onPointerCancel={(e) => handleKeyPointerUp(e, wk.midi)}
-                      onPointerLeave={(e) => handleKeyPointerLeave(e, wk.midi)}
-                      onLostPointerCapture={(e) => handleKeyPointerUp(e, wk.midi)}
-                      onContextMenu={(e) => e.preventDefault()}
-                      className={`flex-1 border-r border-b border-[#8B887D]/70 rounded-b-[3px] flex flex-col items-center justify-end pb-1.5 leading-tight font-mono transition-transform duration-75 cursor-pointer ${
-                        pressed ? 'kawai-white-key-active text-[#1E2228]' : 'kawai-white-key text-[#5A574E]/85 hover:brightness-[1.03]'
-                      }`}
-                    >
-                      {legend?.upper && <span className="text-[10px] font-bold text-[#1B6E99]">{legend.upper}</span>}
-                      {legend?.lower && <span className="text-[9.5px] font-semibold text-[#5A574E]/85">{legend.lower}</span>}
-                    </button>
-                  );
-                })}
-
-                {KEYBOARD_KEYS.map((k, idx) => {
-                  if (!k.isBlack) return null;
-                  const whitesBefore = KEYBOARD_KEYS.slice(0, idx).filter((x) => !x.isBlack).length;
-                  const leftPct = (whitesBefore / whiteKeys.length) * 100;
-                  const pressed = activeNotes.includes(k.midi);
-                  const legend = keyLegendMap.get(k.midi);
-                  return (
-                    <button
-                      key={k.midi}
-                      type="button"
-                      onPointerDown={(e) => handleKeyPointerDown(e, k.midi)}
-                      onPointerUp={(e) => handleKeyPointerUp(e, k.midi)}
-                      onPointerCancel={(e) => handleKeyPointerUp(e, k.midi)}
-                      onPointerLeave={(e) => handleKeyPointerLeave(e, k.midi)}
-                      onLostPointerCapture={(e) => handleKeyPointerUp(e, k.midi)}
-                      onContextMenu={(e) => e.preventDefault()}
-                      style={{ left: `calc(${leftPct}% - 1.55%)`, width: '3.1%' }}
-                      className={`absolute top-0 h-[62%] rounded-b-[3px] z-10 flex flex-col items-center justify-end pb-1.5 leading-tight font-mono cursor-pointer transition-transform duration-75 ${
-                        pressed ? 'kawai-black-key-active text-[#46B2E8]' : 'kawai-black-key text-[#9AA5B4]/80'
-                      }`}
-                    >
-                      {legend?.upper && <span className="text-[9px] font-bold text-[#46B2E8]">{legend.upper}</span>}
-                      {legend?.lower && <span className="text-[8.5px] font-semibold text-[#9AA5B4]/80">{legend.lower}</span>}
-                    </button>
-                  );
-                })}
-              </div>
+              <SynthKeyboard
+                keys={KEYBOARD_KEYS}
+                whiteKeys={whiteKeys}
+                keyLegendMap={keyLegendMap}
+                onKeyPointerDown={handleKeyPointerDown}
+                onKeyPointerUp={handleKeyPointerUp}
+                onKeyPointerLeave={handleKeyPointerLeave}
+                handleRef={keyboardRef}
+              />
 
               {/* Bottom Walnut Front Rail */}
               <div className="h-[16px] kawai-walnut-rail w-full shrink-0" />
@@ -2157,21 +2037,13 @@ export function SynthView() {
             Banco
           </button>
 
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setScopeMode((m) => (m === 'wave' ? 'fft' : 'wave'))}
-              title="Cambiar entre onda y espectro FFT"
-              className="px-1.5 h-[24px] text-[9.5px] font-mono rounded bg-[#0D1014] border border-[#242C38] text-[#9AA5B4] hover:text-[#E8ECF2] cursor-pointer"
-            >
-              {scopeMode === 'wave' ? 'ONDA' : 'FFT'}
-            </button>
-            <canvas
-              ref={canvasRef}
-              width={130}
-              height={24}
-              className="w-[100px] xl:w-[130px] h-[24px] rounded border border-[#242C38] bg-[#090C10] block"
-            />
-          </div>
+          <SynthOscilloscope
+            engineRef={engineRef}
+            audioOn={audioOn}
+            scopeMode={scopeMode}
+            topologyMode={params.topologyMode}
+            onToggleMode={toggleScopeMode}
+          />
 
           <div
             className="flex items-center gap-0.5 bg-[#0D1014] border border-[#242C38] rounded px-1 h-[24px] text-[9.5px] font-mono"
@@ -2294,15 +2166,6 @@ export function SynthView() {
           >
             <Cable className="w-2.5 h-2.5" />
             MIDI{assignedCount > 0 ? `(${assignedCount})` : ''}
-          </button>
-
-          <button
-            onClick={() => setShowRefs(true)}
-            title="Ver fotos reales Hawai 100F"
-            className="inline-flex items-center gap-1 px-1.5 h-[24px] text-[9.5px] border border-[#242C38] bg-[#0D1014] rounded text-[#9AA5B4] hover:text-[#E8ECF2] cursor-pointer whitespace-nowrap"
-          >
-            <ImageIcon className="w-2.5 h-2.5" />
-            Fotos
           </button>
 
           <AudioPerfMeter engineRef={engineRef} audioOn={audioOn} />
@@ -2460,53 +2323,6 @@ export function SynthView() {
             <div className="px-4 py-2 border-t border-[#242C38] bg-[#0D1014] text-[11px] text-[#9AA5B4] flex flex-wrap items-center justify-between gap-2">
               <span>Teclado PC estilo FL Studio: fila baja <strong className="text-[#E8ECF2] font-mono">Z–M , . ; /</strong> · fila alta <strong className="text-[#E8ECF2] font-mono">Q–P</strong> · octava <strong className="text-[#E8ECF2] font-mono">[ ]</strong></span>
               <span>Corte de emergencia: <strong className="text-[#E8ECF2] font-mono">Esc</strong></span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Reference Photos Overlay Modal */}
-      {showRefs && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Fotos reales Hawai Synthesizer-100F"
-          onClick={() => setShowRefs(false)}
-        >
-          <div
-            className="w-full max-w-4xl border border-[#323D4D] bg-[#14181F] rounded-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#242C38]">
-              <h2 className="text-sm font-semibold text-[#E8ECF2]">Referencias reales · Hawai Synthesizer-100F</h2>
-              <button
-                onClick={() => setShowRefs(false)}
-                aria-label="Cerrar"
-                className="p-1 rounded text-[#9AA5B4] hover:text-[#E8ECF2] hover:bg-[#1E2530] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <figure className="space-y-1.5">
-                <img
-                  src="/assets/aistudio/Kawai-S100F-Synthesizer-01_57bed4a2.jpg"
-                  alt="Hawai Synthesizer-100F vista frontal de referencia"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-auto rounded border border-[#242C38] bg-white object-contain"
-                />
-                <figcaption className="text-xs text-[#9AA5B4]">Vista frontal</figcaption>
-              </figure>
-              <figure className="space-y-1.5">
-                <img
-                  src="/assets/aistudio/images_a4d752a8.jfif"
-                  alt="Hawai Synthesizer-100F vista trasera de conectores"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-auto rounded border border-[#242C38] bg-white object-contain"
-                />
-                <figcaption className="text-xs text-[#9AA5B4]">Vista trasera (CV / EXP / salidas)</figcaption>
-              </figure>
             </div>
           </div>
         </div>

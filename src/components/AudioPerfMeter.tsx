@@ -8,6 +8,76 @@ import type {
   UiDiagStatus,
 } from '../audio/kawai100fEngine';
 
+interface WaveShaperDelayRow {
+  stages: number;
+  diffSamples: number;
+  diffPeak: number;
+  diffMs: number;
+}
+
+const WS_DELAY_SAMPLE_RATE = 48000;
+const WS_DELAY_BUFFER_LEN = 4096;
+const WS_DELAY_IMPULSE_AT = 512;
+const WS_DELAY_STAGES = [1, 3, 6] as const;
+
+async function measureWaveShaperDelay(): Promise<{ rows: WaveShaperDelayRow[]; sampleRate: number }> {
+  const sr = WS_DELAY_SAMPLE_RATE;
+  const len = WS_DELAY_BUFFER_LEN;
+  const curve = new Float32Array([-1, 1]);
+
+  const run = async (stages: number, oversample: OverSampleType) => {
+    const ctx = new OfflineAudioContext(1, len, sr);
+    const buf = ctx.createBuffer(1, len, sr);
+    buf.getChannelData(0)[WS_DELAY_IMPULSE_AT] = 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    let node: AudioNode = src;
+    for (let i = 0; i < stages; i++) {
+      const ws = ctx.createWaveShaper();
+      ws.curve = curve;
+      ws.oversample = oversample;
+      node.connect(ws);
+      node = ws;
+    }
+    node.connect(ctx.destination);
+    src.start();
+    const out = (await ctx.startRendering()).getChannelData(0);
+    let peakIdx = 0;
+    let peakVal = 0;
+    let energy = 0;
+    let weighted = 0;
+    for (let i = 0; i < len; i++) {
+      const s = out[i];
+      const a = Math.abs(s);
+      const p = s * s;
+      if (a > peakVal) {
+        peakVal = a;
+        peakIdx = i;
+      }
+      energy += p;
+      weighted += i * p;
+    }
+    return {
+      peakIdx,
+      centroid: energy > 0 ? weighted / energy : WS_DELAY_IMPULSE_AT,
+    };
+  };
+
+  const rows: WaveShaperDelayRow[] = [];
+  for (const stages of WS_DELAY_STAGES) {
+    const noneRes = await run(stages, 'none');
+    const twoXRes = await run(stages, '2x');
+    const diffSamples = twoXRes.centroid - noneRes.centroid;
+    rows.push({
+      stages,
+      diffSamples,
+      diffPeak: twoXRes.peakIdx - noneRes.peakIdx,
+      diffMs: (diffSamples / sr) * 1000,
+    });
+  }
+  return { rows, sampleRate: sr };
+}
+
 function toDb(lin: number): string {
   if (lin <= 0.00001) return '-∞';
   const db = 20 * Math.log10(lin);
@@ -99,6 +169,9 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
   const [lightMode, setLightMode] = useState(false);
   const [antiClip, setAntiClip] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [wsMeasuring, setWsMeasuring] = useState(false);
+  const [wsResult, setWsResult] = useState<{ rows: WaveShaperDelayRow[]; sampleRate: number } | null>(null);
+  const [wsError, setWsError] = useState<string | null>(null);
   const [status, setStatus] = useState<UiDiagStatus>({
     audioRunning: false,
     lightMode: false,
@@ -112,9 +185,10 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const maxFrameRef = useRef(0);
 
-  // When collapsed: zero rAF loop, zero analyser reads, gentle 1s status check only when value changes.
-  // When expanded: 350ms diagnostic sampling + rAF UI-stall monitor (skips startup/hidden).
+  // When collapsed: zero rAF loop, zero analyser nodes connected, gentle 1s status check only when value changes.
+  // When expanded: connect diagnostic taps, 350ms sampling + rAF UI-stall monitor (skips startup/hidden).
   useEffect(() => {
+    engineRef.current?.setDiagnosticsEnabled(expanded);
     if (!expanded) {
       const id = window.setInterval(() => {
         const engine = engineRef.current;
@@ -173,6 +247,7 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
     return () => {
       cancelAnimationFrame(rafId);
       window.clearInterval(timer);
+      engineRef.current?.setDiagnosticsEnabled(false);
     };
   }, [engineRef, expanded]);
 
@@ -214,6 +289,20 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
     if (engineRef.current) setSnap(engineRef.current.getDiagnostics());
   };
 
+  const handleMeasureWsDelay = async () => {
+    if (wsMeasuring) return;
+    setWsMeasuring(true);
+    setWsError(null);
+    try {
+      const res = await measureWaveShaperDelay();
+      setWsResult(res);
+    } catch (err) {
+      setWsError(err instanceof Error ? err.message : 'No se pudo medir');
+    } finally {
+      setWsMeasuring(false);
+    }
+  };
+
   const copyReport = async () => {
     const d = snap;
     if (!d) return;
@@ -221,6 +310,13 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
     const light = d.modeStats.light;
     const lines = [
       `DIAG AUDIO · Liviano: ${d.rv4LightMode ? 'ON (impulsos ≤3.5s)' : 'OFF'} | Anti-sat: ${d.antiClip ? 'ON (-6 dB + techo -1 dBFS)' : 'OFF'} | latencyHint: ${d.latencyHint} (base ${d.baseLatencyMs ?? 0} + out ${d.outputLatencyMs ?? 0} ms)`,
+      ...(wsResult
+        ? [
+            `WaveShaper 2x vs none (${WS_DELAY_BUFFER_LEN} m, ${wsResult.sampleRate} Hz): ${wsResult.rows
+              .map((r) => `${r.stages}et=${r.diffMs.toFixed(3)}ms (${r.diffSamples.toFixed(2)}m, pico ${r.diffPeak}m)`)
+              .join(' | ')}`,
+          ]
+        : []),
       `Combo activo: ${d.activeCombo}`,
       `Picos hold — Voz: ${toDb(d.voicePeakHold)} dB | Pedales: ${toDb(d.pedalPeakHold)} dB | Salida: ${toDb(d.outPeakHold)} dB | GR máx: ${d.limiterMaxGrDb.toFixed(1)} dB | Clips V/P/S: ${d.voiceClips}/${d.pedalClips}/${d.outClips}`,
       `A/B OFF (Full): reloj ${avgClock(full)} (mín ${full.samples ? Math.round(full.minClockRatio * 100) + '%' : '—'}), cortes audio ${full.audioCuts}, trabas UI ${full.uiStalls}, frame máx ${full.maxFrameMs.toFixed(0)} ms, IR máx ${fmtSamples(full.maxIrSamples)}`,
@@ -325,7 +421,7 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
       {/* Solid-bg popover (no backdrop-blur to avoid compositor jank!) */}
       {expanded && diag && (
         <div
-          className="fixed bottom-11 right-2 sm:absolute sm:bottom-full sm:right-0 sm:mb-2 z-50 w-[320px] rounded-[7px] border border-[#323E50] bg-[#0D1117] shadow-[0_18px_42px_rgba(0,0,0,0.88)] font-mono text-[9px] text-[#CDD4DE]"
+          className="fixed bottom-11 right-2 sm:absolute sm:bottom-full sm:right-0 sm:mb-2 z-50 w-[320px] max-h-[80vh] overflow-y-auto rounded-[7px] border border-[#323E50] bg-[#0D1117] shadow-[0_18px_42px_rgba(0,0,0,0.88)] font-mono text-[9px] text-[#CDD4DE]"
           aria-label="Diagnóstico temporal de audio"
         >
           <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-[#232B38]">
@@ -393,7 +489,7 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
               </button>
             </div>
 
-            {/* latencyHint A/B Selector (default is 'balanced') */}
+            {/* latencyHint A/B Selector (default is 'interactive') */}
             <div className="flex items-center justify-between gap-1.5 rounded border border-[#232C3A] bg-[#121720] px-1.5 py-1">
               <div className="min-w-0">
                 <div className="font-bold text-[7.5px] text-[#E8ECF2]">Latencia (A/B)</div>
@@ -423,6 +519,56 @@ export const AudioPerfMeter = memo(function AudioPerfMeter({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Offline WaveShaper 2x vs none delay probe */}
+            <div className="flex flex-col gap-1 rounded border border-[#232C3A] bg-[#121720] px-1.5 py-1">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="min-w-0">
+                  <div className="font-bold text-[7.5px] text-[#E8ECF2]">WaveShaper 2x vs none</div>
+                  <div className="text-[7px] text-[#8B97A8] tabular-nums">
+                    buffer {WS_DELAY_BUFFER_LEN} · {WS_DELAY_SAMPLE_RATE / 1000} kHz
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleMeasureWsDelay}
+                  disabled={wsMeasuring}
+                  className={`px-2 py-0.5 rounded text-[7.5px] font-bold border shrink-0 cursor-pointer transition-colors ${
+                    wsMeasuring
+                      ? 'bg-[#1D2735] border-[#394558] text-[#8B97A8] cursor-wait'
+                      : 'bg-[#46B2E8]/20 border-[#46B2E8] text-[#E0F2FE] hover:bg-[#46B2E8]/30'
+                  }`}
+                >
+                  {wsMeasuring ? 'Midiendo...' : 'Medir demora'}
+                </button>
+              </div>
+              {wsError && <div className="text-[7px] text-[#FCA5A5]">{wsError}</div>}
+              {wsResult && (
+                <div className="rounded border border-[#1E2633] bg-[#0B0E14] px-1.5 py-1 text-[7.5px] tabular-nums">
+                  <div className="grid grid-cols-[54px_1fr_1fr] gap-1 text-[#7D8898] border-b border-[#1E2633] pb-0.5 mb-0.5">
+                    <span>Serie</span>
+                    <span className="text-right">Demora</span>
+                    <span className="text-right">Muestras</span>
+                  </div>
+                  {wsResult.rows.map((r) => (
+                    <div key={r.stages} className="grid grid-cols-[54px_1fr_1fr] gap-1">
+                      <span className="text-[#8B97A8]">
+                        {r.stages} {r.stages === 1 ? 'etapa' : 'etapas'}
+                      </span>
+                      <span className="text-right text-[#E8ECF2] font-bold">
+                        {r.diffMs >= 0 ? '+' : ''}
+                        {r.diffMs.toFixed(3)} ms
+                      </span>
+                      <span className="text-right text-[#9AA5B4]">
+                        {r.diffSamples >= 0 ? '+' : ''}
+                        {r.diffSamples.toFixed(2)} (p {r.diffPeak >= 0 ? '+' : ''}
+                        {r.diffPeak})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Stage Peaks */}

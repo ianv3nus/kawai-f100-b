@@ -204,6 +204,19 @@ export class KawaiVoice {
   private driftPhase = 0;
   private silentBlocks = 0;
 
+  // Cached expensive per-sample math (recomputed only when exact inputs change)
+  private cachedPeak = NaN;
+  private cachedK = CAL.kResidualFactory;
+  private cachedHpLog = NaN;
+  private cachedHg = 0;
+  private cachedFreqIsLow = false;
+  private cachedPitch = NaN;
+  private cachedTune = NaN;
+  private cachedBend = NaN;
+  private cachedFootageMul = NaN;
+  private cachedLowBaseFreq = NaN;
+  private cachedBaseFreq = 0;
+
   constructor(sampleRate: number, params: KawaiSynthParams) {
     this.sr = sampleRate;
     this.osr = sampleRate * OVERSAMPLE;
@@ -459,10 +472,25 @@ export class KawaiVoice {
         vcoEnvValue * vcoEnvDepth +
         humCents;
 
-      let freq = isLow
-        ? lowBaseFreq * pow2((this.pitch - 60 + bendSemis) / 12)
-        : midiHz(this.pitch + p.tuneSemitones + bendSemis) * footageMul;
-      freq = clamp(freq * pow2(cents / 1200), 0.01, maxVcoFreq);
+      if (
+        isLow !== this.cachedFreqIsLow ||
+        this.pitch !== this.cachedPitch ||
+        p.tuneSemitones !== this.cachedTune ||
+        bendSemis !== this.cachedBend ||
+        footageMul !== this.cachedFootageMul ||
+        lowBaseFreq !== this.cachedLowBaseFreq
+      ) {
+        this.cachedFreqIsLow = isLow;
+        this.cachedPitch = this.pitch;
+        this.cachedTune = p.tuneSemitones;
+        this.cachedBend = bendSemis;
+        this.cachedFootageMul = footageMul;
+        this.cachedLowBaseFreq = lowBaseFreq;
+        this.cachedBaseFreq = isLow
+          ? lowBaseFreq * pow2((this.pitch - 60 + bendSemis) / 12)
+          : midiHz(this.pitch + p.tuneSemitones + bendSemis) * footageMul;
+      }
+      const freq = clamp(this.cachedBaseFreq * pow2(cents / 1200), 0.01, maxVcoFreq);
       const dt = freq / osr;
 
       this.logCutoff += (targetLogCutoff - this.logCutoff) * smooth;
@@ -479,7 +507,11 @@ export class KawaiVoice {
       let fixedG = 0;
       if (vcoFm === 0) fixedG = Math.tan(clamp(pow2(baseLog), 8, maxFc) * piOverOsr);
 
-      const k = kRes + kSpan * Math.pow(this.peak, CAL.peakTaper);
+      if (this.peak !== this.cachedPeak) {
+        this.cachedPeak = this.peak;
+        this.cachedK = kRes + kSpan * Math.pow(this.peak, CAL.peakTaper);
+      }
+      const k = this.cachedK;
       const extNow = ext ? ext[n] : 0;
       const humIn = humActive ? hum * 0.0015 * (sinW + 0.6 * ripple) : 0;
       let rPos = this.ringPos;
@@ -560,7 +592,11 @@ export class KawaiVoice {
 
       // ---- HPF, 12 dB/oct, no resonance ----
       this.hpLog += (targetHpLog - this.hpLog) * smooth;
-      const hg = Math.tan(Math.min(pow2(this.hpLog), maxVcoFreq) * piOverSr);
+      if (this.hpLog !== this.cachedHpLog) {
+        this.cachedHpLog = this.hpLog;
+        this.cachedHg = Math.tan(Math.min(pow2(this.hpLog), maxVcoFreq) * piOverSr);
+      }
+      const hg = this.cachedHg;
       const R2 = 1.6;
       const hp = (v - (R2 + hg) * this.hpS1 - this.hpS2) / (1 + R2 * hg + hg * hg);
       const bp = hg * hp + this.hpS1;

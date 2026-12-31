@@ -4,6 +4,8 @@
 import voiceWorkletUrl from './kawaiVoice.worklet?worker&url';
 import limiterWorkletUrl from './kawaiLimiter.worklet?worker&url';
 import bossPs3WorkletUrl from './bossPs3.worklet?worker&url';
+import phaserWorkletUrl from './phaser.worklet?worker&url';
+import flangerWorkletUrl from './flanger.worklet?worker&url';
 import { DEFAULT_SYNTH_PARAMS, type KawaiSynthParams, type VoiceMessage } from './kawaiParams';
 import { TeiscoPedalboardDsp } from './teiscoPedalboardDsp';
 import { DEFAULT_PEDAL_SLOTS, PEDAL_SLOT_COUNT, type PedalSlotState } from './teiscoPedals';
@@ -11,6 +13,30 @@ import { KawaiRv4Dsp } from './kawaiRv4Dsp';
 import { DEFAULT_RV4_STATE, cloneRv4State, type Rv4State } from './kawaiRv4';
 
 export * from './kawaiParams';
+
+const LATENCY_STORAGE_KEY = 'kawai100f.latencyHint';
+
+function isValidLatencyHint(v: unknown): v is AudioContextLatencyCategory {
+  return v === 'interactive' || v === 'balanced' || v === 'playback';
+}
+
+function loadLatencyHint(): AudioContextLatencyCategory {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LATENCY_STORAGE_KEY) : null;
+    if (isValidLatencyHint(raw)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'interactive';
+}
+
+function saveLatencyHint(hint: AudioContextLatencyCategory): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LATENCY_STORAGE_KEY, hint);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface DiagEvent {
   time: string;
@@ -120,7 +146,8 @@ export class Kawai100FEngine {
   private pedalSlots: PedalSlotState[] = DEFAULT_PEDAL_SLOTS.map((s) => ({ ...s, knobs: { ...s.knobs } }));
   private rv4State: Rv4State = cloneRv4State(DEFAULT_RV4_STATE);
 
-  // Temporary non-invasive diagnostic taps (side branches only; never alter signal path)
+  // Temporary non-invasive diagnostic taps (connected only while perf meter is expanded)
+  private diagTapsConnected = false;
   private pedalTapAnalyser: AnalyserNode | null = null;
   private outSplitter: ChannelSplitterNode | null = null;
   private outAnalyserL: AnalyserNode | null = null;
@@ -149,7 +176,10 @@ export class Kawai100FEngine {
   private clockDrops = 0;
   private rv4LightMode = false;
   private antiClip = true;
-  private latencyHint: AudioContextLatencyCategory = 'balanced';
+  private latencyHint: AudioContextLatencyCategory = loadLatencyHint();
+  private latencyListeners = new Set<(ms: number | null) => void>();
+  private latencyTimers: ReturnType<typeof setTimeout>[] = [];
+  private lastEmittedLatencyMs: number | null | undefined = undefined;
   private limiterNode: AudioWorkletNode | null = null;
   private outBus: GainNode | null = null;
   private limiterGrDb = 0;
@@ -187,10 +217,13 @@ export class Kawai100FEngine {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx({ latencyHint: this.latencyHint });
     this.ctx = ctx;
+    ctx.addEventListener('statechange', this.handleCtxStateChange);
     await Promise.all([
       ctx.audioWorklet.addModule(voiceWorkletUrl),
       ctx.audioWorklet.addModule(limiterWorkletUrl),
       ctx.audioWorklet.addModule(bossPs3WorkletUrl),
+      ctx.audioWorklet.addModule(phaserWorkletUrl),
+      ctx.audioWorklet.addModule(flangerWorkletUrl),
     ]);
 
     const voice = new AudioWorkletNode(ctx, 'kawai-100f-voice', {
@@ -264,7 +297,33 @@ export class Kawai100FEngine {
     outBus.connect(analyser);
     analyser.connect(ctx.destination);
 
-    // Non-invasive diagnostic side taps (read-only analysers)
+    this.voice = voice;
+    this.pedalboard = pedalboard;
+    this.rv4 = rv4;
+    this.masterGain = master;
+    this.limiterNode = limiterNode;
+    this.outBus = outBus;
+    this.analyser = analyser;
+    this.pedalTapAnalyser = null;
+    this.outSplitter = null;
+    this.outAnalyserL = null;
+    this.outAnalyserR = null;
+    if (this.diagTapsConnected) {
+      this.connectDiagnosticTaps();
+    }
+    this.lastWallMs = performance.now();
+    this.lastAudioSec = ctx.currentTime;
+    this.graphReadyAtMs = performance.now();
+    this.send({ type: 'params', params: this.params });
+  }
+
+  private connectDiagnosticTaps(): void {
+    const ctx = this.ctx;
+    const pedalboard = this.pedalboard;
+    const outBus = this.outBus;
+    if (!ctx || !pedalboard || !outBus) return;
+    if (this.pedalTapAnalyser && this.outSplitter && this.outAnalyserL && this.outAnalyserR) return;
+
     const pedalTap = ctx.createAnalyser();
     pedalTap.fftSize = 1024;
     pedalboard.output.connect(pedalTap);
@@ -274,26 +333,48 @@ export class Kawai100FEngine {
     outAnalyserL.fftSize = 1024;
     const outAnalyserR = ctx.createAnalyser();
     outAnalyserR.fftSize = 1024;
-    // Measure exact post-antiClip final output sent to speakers
     outBus.connect(outSplitter);
     outSplitter.connect(outAnalyserL, 0);
     outSplitter.connect(outAnalyserR, 1);
 
-    this.voice = voice;
-    this.pedalboard = pedalboard;
-    this.rv4 = rv4;
-    this.masterGain = master;
-    this.limiterNode = limiterNode;
-    this.outBus = outBus;
-    this.analyser = analyser;
     this.pedalTapAnalyser = pedalTap;
     this.outSplitter = outSplitter;
     this.outAnalyserL = outAnalyserL;
     this.outAnalyserR = outAnalyserR;
-    this.lastWallMs = performance.now();
-    this.lastAudioSec = ctx.currentTime;
-    this.graphReadyAtMs = performance.now();
-    this.send({ type: 'params', params: this.params });
+  }
+
+  private disconnectDiagnosticTaps(): void {
+    try {
+      if (this.pedalTapAnalyser) this.pedalboard?.output.disconnect(this.pedalTapAnalyser);
+    } catch {
+      // ignore
+    }
+    try {
+      if (this.outSplitter) this.outBus?.disconnect(this.outSplitter);
+    } catch {
+      // ignore
+    }
+    try {
+      this.pedalTapAnalyser?.disconnect();
+      this.outSplitter?.disconnect();
+      this.outAnalyserL?.disconnect();
+      this.outAnalyserR?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.pedalTapAnalyser = null;
+    this.outSplitter = null;
+    this.outAnalyserL = null;
+    this.outAnalyserR = null;
+  }
+
+  public setDiagnosticsEnabled(enabled: boolean): void {
+    this.diagTapsConnected = enabled;
+    if (enabled) {
+      this.connectDiagnosticTaps();
+    } else {
+      this.disconnectDiagnosticTaps();
+    }
   }
 
   public setPedalSlots(slots: PedalSlotState[], commit = true): void {
@@ -357,9 +438,51 @@ export class Kawai100FEngine {
     return this.latencyHint;
   }
 
+  public onLatencyChange(listener: (ms: number | null) => void): () => void {
+    this.latencyListeners.add(listener);
+    const current = this.getCurrentLatencyMs();
+    if (current !== null) listener(current);
+    return () => {
+      this.latencyListeners.delete(listener);
+    };
+  }
+
+  private clearLatencyTimers(): void {
+    for (const t of this.latencyTimers) clearTimeout(t);
+    this.latencyTimers = [];
+  }
+
+  private emitLatency(force = false): void {
+    const ms = this.getCurrentLatencyMs();
+    if (!force && ms === this.lastEmittedLatencyMs) return;
+    this.lastEmittedLatencyMs = ms;
+    this.latencyListeners.forEach((cb) => cb(ms));
+  }
+
+  private scheduleLatencyRefreshes(): void {
+    this.clearLatencyTimers();
+    this.emitLatency();
+    // Browsers often report outputLatency === 0 until the first audio blocks finish rendering.
+    for (const delayMs of [150, 500, 1500]) {
+      const id = setTimeout(() => {
+        if (this.ctx && this.ctx.state === 'running') {
+          this.emitLatency();
+        }
+      }, delayMs);
+      this.latencyTimers.push(id);
+    }
+  }
+
+  private readonly handleCtxStateChange = (): void => {
+    if (this.ctx?.state === 'running') {
+      this.scheduleLatencyRefreshes();
+    }
+  };
+
   public async setLatencyHint(next: AudioContextLatencyCategory): Promise<void> {
     if (this.latencyHint === next) return;
     this.latencyHint = next;
+    saveLatencyHint(next);
     if (!this.ctx) return;
     // Cleanly tear down and rebuild AudioContext preserving all params, pedals, RV-4, mic and A/B flags
     const micStream = this.micSource?.mediaStream ?? null;
@@ -368,6 +491,7 @@ export class Kawai100FEngine {
     this.dispose();
     await this.buildGraph();
     if (micStream) this.connectMic(micStream);
+    this.scheduleLatencyRefreshes();
   }
 
   private connectMic(stream: MediaStream): void {
@@ -646,9 +770,14 @@ export class Kawai100FEngine {
   public async enableMicInput(): Promise<boolean> {
     if (!this.ctx || !this.voice) return false;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      });
+      const constraints: MediaTrackConstraints & { latency?: { ideal: number } } = {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+        latency: { ideal: 0 },
+      };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
       this.micSource?.disconnect();
       this.micSource?.mediaStream.getTracks().forEach((t) => t.stop());
       this.connectMic(stream);
@@ -703,6 +832,8 @@ export class Kawai100FEngine {
 
   public dispose(): void {
     this.cancelSuspend();
+    this.clearLatencyTimers();
+    this.lastEmittedLatencyMs = undefined;
     this.send({ type: 'dispose' });
     this.limiterNode?.port.postMessage({ type: 'dispose' });
     this.pedalboard?.dispose();
@@ -726,6 +857,7 @@ export class Kawai100FEngine {
     this.outAnalyserL = null;
     this.outAnalyserR = null;
     this.micSource?.mediaStream.getTracks().forEach((t) => t.stop());
+    this.ctx?.removeEventListener('statechange', this.handleCtxStateChange);
     this.ctx?.close().catch(() => {});
     this.ctx = null;
     this.voice = null;
