@@ -147,7 +147,7 @@ export function mapCcToParamValue(desc: MidiParamDescriptor, ccValue: number): K
 export interface MidiCallbacks {
   onNoteOn: (midiNote: number, velocity: number, channel: number) => void;
   onNoteOff: (midiNote: number, channel: number) => void;
-  onAllNotesOff: () => void;
+  onAllNotesOff: (channel?: number) => void;
   onPitchBend: (bipolar: number) => void; // -1 to +1
   onCc: (ccNumber: number, ccValue: number) => void;
   onDevicesChange: (devices: string[]) => void;
@@ -197,6 +197,8 @@ export class WebMidiManager {
     this.access.inputs.forEach((input) => {
       if (input.state === 'disconnected') {
         disconnectedAny = true;
+        input.onmidimessage = null;
+        return;
       }
       input.onmidimessage = (evt) => this.handleMessage(evt);
     });
@@ -223,7 +225,7 @@ export class WebMidiManager {
     } else if (status === 0xb0) {
       // Control Change
       if (d1 === 120 || d1 === 123) {
-        this.callbacks.onAllNotesOff();
+        this.callbacks.onAllNotesOff(channel);
       } else {
         this.callbacks.onCc(d1, d2);
       }
