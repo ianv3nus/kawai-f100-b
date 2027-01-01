@@ -145,9 +145,9 @@ export function mapCcToParamValue(desc: MidiParamDescriptor, ccValue: number): K
 }
 
 export interface MidiCallbacks {
-  onNoteOn: (midiNote: number, velocity: number, channel: number) => void;
-  onNoteOff: (midiNote: number, channel: number) => void;
-  onAllNotesOff: (channel?: number) => void;
+  onNoteOn: (midiNote: number, velocity: number, channel: number, inputId: string) => void;
+  onNoteOff: (midiNote: number, channel: number, inputId: string) => void;
+  onAllNotesOff: (channel?: number, inputId?: string) => void;
   onPitchBend: (bipolar: number) => void; // -1 to +1
   onCc: (ccNumber: number, ccValue: number) => void;
   onDevicesChange: (devices: string[]) => void;
@@ -156,6 +156,7 @@ export interface MidiCallbacks {
 export class WebMidiManager {
   private access: MIDIAccess | null = null;
   private callbacks: MidiCallbacks;
+  private connectedInputIds = new Set<string>();
   private supported = typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
 
   constructor(callbacks: MidiCallbacks) {
@@ -186,29 +187,31 @@ export class WebMidiManager {
     if (!this.access) return [];
     const names: string[] = [];
     this.access.inputs.forEach((input) => {
-      names.push(input.name || 'Dispositivo MIDI sin nombre');
+      if (input.state === 'connected') names.push(input.name || 'Dispositivo MIDI sin nombre');
     });
     return names;
   }
 
   private bindInputs(): void {
     if (!this.access) return;
-    let disconnectedAny = false;
+    const nextConnected = new Set<string>();
     this.access.inputs.forEach((input) => {
-      if (input.state === 'disconnected') {
-        disconnectedAny = true;
+      if (input.state !== 'connected') {
         input.onmidimessage = null;
         return;
       }
-      input.onmidimessage = (evt) => this.handleMessage(evt);
+      nextConnected.add(input.id);
+      input.onmidimessage = (evt) => this.handleMessage(evt, input.id);
     });
-    if (disconnectedAny) {
-      this.callbacks.onAllNotesOff();
+    // Release only notes owned by inputs that have actually disappeared.
+    for (const inputId of this.connectedInputIds) {
+      if (!nextConnected.has(inputId)) this.callbacks.onAllNotesOff(undefined, inputId);
     }
+    this.connectedInputIds = nextConnected;
     this.callbacks.onDevicesChange(this.getDeviceNames());
   }
 
-  private handleMessage(evt: MIDIMessageEvent): void {
+  private handleMessage(evt: MIDIMessageEvent, inputId: string): void {
     const data = evt.data;
     if (!data || data.length < 2) return;
     const status = data[0] & 0xf0;
@@ -218,14 +221,14 @@ export class WebMidiManager {
 
     if (status === 0x90) {
       // Note On (velocity 0 = Note Off)
-      if (d2 > 0) this.callbacks.onNoteOn(d1, d2 / 127, channel);
-      else this.callbacks.onNoteOff(d1, channel);
+      if (d2 > 0) this.callbacks.onNoteOn(d1, d2 / 127, channel, inputId);
+      else this.callbacks.onNoteOff(d1, channel, inputId);
     } else if (status === 0x80) {
       this.callbacks.onNoteOff(d1, channel);
     } else if (status === 0xb0) {
       // Control Change
       if (d1 === 120 || d1 === 123) {
-        this.callbacks.onAllNotesOff(channel);
+        this.callbacks.onAllNotesOff(channel, inputId);
       } else {
         this.callbacks.onCc(d1, d2);
       }
@@ -243,6 +246,8 @@ export class WebMidiManager {
       });
       this.access.onstatechange = null;
       this.access = null;
+    }
+    this.connectedInputIds.clear();
     }
   }
 }
