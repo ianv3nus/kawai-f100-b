@@ -713,6 +713,12 @@ export function SynthView() {
         if (activeSourcesRef.current.get(sourceId) === clamped) {
           engine.noteOn(clamped, sourceId);
         }
+      }).catch(() => {
+        // A failed AudioWorklet startup must not leave a visually held/stuck key behind.
+        if (activeSourcesRef.current.get(sourceId) === clamped) {
+          activeSourcesRef.current.delete(sourceId);
+          syncActiveNotes();
+        }
       });
     }
   }, [syncActiveNotes]);
