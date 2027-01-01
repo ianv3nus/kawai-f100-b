@@ -914,7 +914,10 @@ export function SynthView() {
     const mgr = new WebMidiManager({
       onNoteOn: (midi, _vel, ch) => triggerNoteOn(`midi:${ch}:${midi}`, midi),
       onNoteOff: (midi, ch) => triggerNoteOff(`midi:${ch}:${midi}`),
-      onAllNotesOff: () => panicAllNotesOff(),
+      onAllNotesOff: (channel) => {
+        if (channel === undefined) panicAllNotesOff();
+        else releaseByPrefix(`midi:${channel}:`);
+      },
       onPitchBend: (bipolar) => engineRef.current?.setPitchBend(bipolar),
       onDevicesChange: (devices) => setMidiDevices(devices),
       onCc: (ccNumber, ccValue) => {
