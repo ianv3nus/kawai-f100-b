@@ -248,6 +248,5 @@ export class WebMidiManager {
       this.access = null;
     }
     this.connectedInputIds.clear();
-    }
   }
 }

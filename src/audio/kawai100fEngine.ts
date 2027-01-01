@@ -202,8 +202,10 @@ export class Kawai100FEngine {
 
   public async init(): Promise<void> {
     if (this.voice && this.ctx && this.ctx.state !== 'closed') {
-      if (this.ctx.state === 'suspended') await this.ctx.resume();
-      if (this.ctx.state !== 'closed') return;
+      const existing = this.ctx;
+      if (existing.state === 'suspended') await existing.resume();
+      const stateAfterResume: AudioContextState = existing.state;
+      if (this.ctx === existing && stateAfterResume !== 'closed') return;
     }
     if (this.ctx?.state === 'closed') this.dispose();
     if (!this.initPromise) {

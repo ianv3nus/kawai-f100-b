@@ -976,7 +976,7 @@ export function SynthView() {
       mgr.dispose();
       midiManagerRef.current = null;
     };
-  }, [connectMidi, panicAllNotesOff, scheduleParamPatch, triggerNoteOff, triggerNoteOn]);
+  }, [connectMidi, panicAllNotesOff, releaseByPrefix, scheduleParamPatch, triggerNoteOff, triggerNoteOn]);
 
   // FL Studio computer keyboard listener + comprehensive stuck-note safety handlers
   useEffect(() => {
