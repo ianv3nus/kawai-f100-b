@@ -218,7 +218,11 @@ export class Kawai100FEngine {
     const ctx = new AudioCtx({ latencyHint: this.latencyHint });
     this.ctx = ctx;
     ctx.addEventListener('statechange', this.handleCtxStateChange);
-    await Promise.all([
+    try {
+      if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+        throw new Error('Este navegador no ofrece AudioWorklet; se requiere Chrome o Edge actualizado.');
+      }
+      await Promise.all([
       ctx.audioWorklet.addModule(voiceWorkletUrl),
       ctx.audioWorklet.addModule(limiterWorkletUrl),
       ctx.audioWorklet.addModule(bossPs3WorkletUrl),
@@ -315,6 +319,23 @@ export class Kawai100FEngine {
     this.lastAudioSec = ctx.currentTime;
     this.graphReadyAtMs = performance.now();
     this.send({ type: 'params', params: this.params });
+    } catch (error) {
+      // Do not leave a half-created AudioContext behind: a later init() must be retryable.
+      ctx.removeEventListener('statechange', this.handleCtxStateChange);
+      this.pedalboard?.dispose();
+      this.pedalboard = null;
+      this.rv4?.dispose();
+      this.rv4 = null;
+      try { this.limiterNode?.disconnect(); } catch { /* ignore partial graph */ }
+      this.limiterNode = null;
+      this.voice = null;
+      this.masterGain = null;
+      this.outBus = null;
+      this.analyser = null;
+      if (this.ctx === ctx) this.ctx = null;
+      try { await ctx.close(); } catch { /* context may already be closed */ }
+      throw error;
+    }
   }
 
   private connectDiagnosticTaps(): void {
