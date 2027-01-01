@@ -912,11 +912,11 @@ export function SynthView() {
 
   useEffect(() => {
     const mgr = new WebMidiManager({
-      onNoteOn: (midi, _vel, ch) => triggerNoteOn(`midi:${ch}:${midi}`, midi),
-      onNoteOff: (midi, ch) => triggerNoteOff(`midi:${ch}:${midi}`),
-      onAllNotesOff: (channel) => {
-        if (channel === undefined) panicAllNotesOff();
-        else releaseByPrefix(`midi:${channel}:`);
+      onNoteOn: (midi, _vel, ch, inputId) => triggerNoteOn(`midi:${inputId}:${ch}:${midi}`, midi),
+      onNoteOff: (midi, ch, inputId) => triggerNoteOff(`midi:${inputId}:${ch}:${midi}`),
+      onAllNotesOff: (channel, inputId) => {
+        if (inputId === undefined) panicAllNotesOff();
+        else releaseByPrefix(channel === undefined ? `midi:${inputId}:` : `midi:${inputId}:${channel}:`);
       },
       onPitchBend: (bipolar) => engineRef.current?.setPitchBend(bipolar),
       onDevicesChange: (devices) => setMidiDevices(devices),
