@@ -224,7 +224,7 @@ export class WebMidiManager {
       if (d2 > 0) this.callbacks.onNoteOn(d1, d2 / 127, channel, inputId);
       else this.callbacks.onNoteOff(d1, channel, inputId);
     } else if (status === 0x80) {
-      this.callbacks.onNoteOff(d1, channel);
+      this.callbacks.onNoteOff(d1, channel, inputId);
     } else if (status === 0xb0) {
       // Control Change
       if (d1 === 120 || d1 === 123) {
