@@ -201,10 +201,11 @@ export class Kawai100FEngine {
   }
 
   public async init(): Promise<void> {
-    if (this.voice && this.ctx) {
+    if (this.voice && this.ctx && this.ctx.state !== 'closed') {
       if (this.ctx.state === 'suspended') await this.ctx.resume();
-      return;
+      if (this.ctx.state !== 'closed') return;
     }
+    if (this.ctx?.state === 'closed') this.dispose();
     if (!this.initPromise) {
       this.initPromise = this.buildGraph().finally(() => {
         this.initPromise = null;
@@ -214,7 +215,8 @@ export class Kawai100FEngine {
   }
 
   private async buildGraph(): Promise<void> {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) throw new Error('Este navegador no ofrece Web Audio API.');
     const ctx = new AudioCtx({ latencyHint: this.latencyHint });
     this.ctx = ctx;
     ctx.addEventListener('statechange', this.handleCtxStateChange);
